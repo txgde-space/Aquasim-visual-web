@@ -3,7 +3,7 @@
 # Node.js or Python on the N100 for the web UI and serial device service.
 set -eu
 cd "$(dirname "$0")/.."
-mkdir -p out
+mkdir -p out/experiments
 go test ./...
 target_os="${TARGET_OS:-linux}"
 target_ext=""

@@ -4,6 +4,8 @@
 package simulator
 
 import (
+	"aquasim-standalone/internal/childproc"
+
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -319,7 +321,7 @@ func (s *Service) configure(home string) (string, string, error) {
 	}
 	out, e := s.runCommand(home, 15*time.Minute, "cmake", "-S", home, "-B", cache, "-DNS3_WARNINGS_AS_ERRORS=OFF")
 	if e != nil {
-		return cache, out, fmt.Errorf("CMake 配置失败；仿真需要预装的 CMake、C++ 工具链和 ns-3 依赖。真实试验与回放不需要这些依赖：%w", e)
+		return cache, out, fmt.Errorf("CMake 配置失败；仿真需要预装的 CMake、C++ 工具链和 ns-3 依赖。场地试验与回放不需要这些依赖：%w", e)
 	}
 	return cache, out, nil
 }
@@ -522,7 +524,7 @@ func command(parent context.Context, home string, timeout time.Duration, program
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, args...)
-	configureProcess(cmd)
+	childproc.Configure(cmd)
 	cmd.Dir = home
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = os.Environ()

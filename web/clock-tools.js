@@ -78,11 +78,9 @@ function open(button){
  if(panel)return
  returnFocus=button;panel=document.createElement('dialog');panel.className='clock-tools';panel.setAttribute('aria-label','初始对钟')
  panel.innerHTML=`<header><h2>初始对钟</h2><button class="btn btn-compact" data-close>关闭</button></header>
- <p class="hint">服务端系统时间：<span data-field="system" class="mono">—</span></p>
- <p class="hint">勾选串口即连接并读取时间，取消勾选会断开。新连接使用 57600 / 8N1；已有连接沿用当前串口参数。关闭面板保留连接。</p>
+ <p class="hint clock-system-time">服务端系统时间：<span data-field="system" class="mono">—</span></p>
  <section><div class="clock-list-head"><span>原子钟串口</span><span>当前原子钟时间 · UTC</span></div><div data-field="ports"></div><p class="hint" data-field="empty">尚未发现串口</p></section>
  <div class="clock-actions"><button class="btn" data-batch disabled>与系统对时</button><button class="btn btn-compact" data-refresh>刷新串口列表</button></div>
- <p class="hint">向全部已勾选原子钟发送同一个系统时间值，使用默认设置时间指令。发送后查看各台读回时间。</p>
  <p class="hint" data-field="auto-hint"></p><div data-field="result" aria-live="polite"></div><p data-field="notice" role="status"></p>`
  selected.clear();for(const st of Object.values(latest?.atomics||{}))if(st.connected)selected.add(st.port)
  document.body.append(panel);panel.querySelector('[data-close]').onclick=close

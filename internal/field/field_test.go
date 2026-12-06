@@ -129,8 +129,9 @@ func testConfig(device, port string) Config {
 	return Config{Device: device, Port: port, BaudRate: 57600, DataBits: 8, StopBits: 1, Parity: "none", PollIntervalMS: 1000}
 }
 func TestManagerFreshnessAndIsolation(t *testing.T) {
-	m := NewManager()
+	m := newTestManager()
 	defer m.Close()
+	useExistingGPSD(m, "/dev/test-gps")
 	now := time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return now }
 	m.open = func(Config) (Port, error) { return newPort(), nil }
@@ -168,7 +169,7 @@ func TestManagerFreshnessAndIsolation(t *testing.T) {
 	}
 }
 func TestSyncDoesNotClaimSuccess(t *testing.T) {
-	m := NewManager()
+	m := newTestManager()
 	defer m.Close()
 	p := newPort()
 	m.open = func(Config) (Port, error) { return p, nil }
@@ -191,7 +192,7 @@ func TestSyncDoesNotClaimSuccess(t *testing.T) {
 	}
 }
 func TestHTTP(t *testing.T) {
-	m := NewManager()
+	m := newTestManager()
 	defer m.Close()
 	h := SameOrigin(m.Handler())
 	call := func(method, path, body, origin string) *httptest.ResponseRecorder {
@@ -226,4 +227,78 @@ func TestHTTP(t *testing.T) {
 	if e := json.Unmarshal(w.Body.Bytes(), &response); e != nil || response["ok"] != false {
 		t.Fatal(response, e)
 	}
+}
+
+func TestFieldCalibrationRequiresFreshPosition(t *testing.T) {
+	m := newTestManager()
+	defer m.Close()
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	request := func(want int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		m.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/field/position", nil))
+		if w.Code != want {
+			t.Fatalf("status %d, body %s", w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	request(409)
+	useExistingGPSD(m, "/dev/gps")
+	if err := m.Connect(Config{Device: "gps"}); err != nil {
+		t.Fatal(err)
+	}
+	request(409)
+	s := m.sessions["gps"]
+	m.consume(s, sentence("GPGGA,123519,0000.000,N,00000.000,E,1,08,0.9,0,M,0,M,,"))
+	at := now
+	now = now.Add(time.Second)
+	m.consume(s, sentence("GNZDA,123520,23,11,2026,00,00"))
+	body := request(200)
+	var fix struct {
+		Latitude, Longitude *float64
+		ReceivedAt          time.Time
+	}
+	if err := json.Unmarshal([]byte(body), &fix); err != nil || fix.Latitude == nil || fix.Longitude == nil || *fix.Latitude != 0 || *fix.Longitude != 0 || !fix.ReceivedAt.Equal(at) {
+		t.Fatal(body, err)
+	}
+	now = now.Add(5 * time.Second)
+	request(409)
+}
+
+func TestGPSNavigationReports(t *testing.T) {
+	m := newTestManager()
+	now := time.Unix(100, 0)
+	m.now = func() time.Time { return now }
+	gps := &session{config: Config{Device: "gps"}}
+	m.sessions["gps"] = gps
+	m.states["gps"] = DeviceState{Connected: true}
+	send := func(line string) DeviceState {
+		m.consume(gps, sentence(line))
+		return m.Snapshot().GPS
+	}
+	check := func(st DeviceState, course, heading float64) {
+		t.Helper()
+		for _, angle := range []struct {
+			actual *float64
+			want   float64
+		}{
+			{st.CourseOverGround, course}, {st.TrueHeading, heading},
+		} {
+			if angle.want < 0 && angle.actual != nil || angle.want >= 0 && (angle.actual == nil || *angle.actual != angle.want) {
+				t.Fatalf("course=%v heading=%v, wanted %g/%g after %s", st.CourseOverGround, st.TrueHeading, course, heading, st.Raw)
+			}
+		}
+	}
+	check(send("GNRMC,123519,A,4807.038,N,01131.000,E,2.1,84.4,230394,,,A"), 84.4, -1)
+	check(send("GNHDT,360,T"), 84.4, 0)
+	check(send("GNGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,"), 84.4, 0)
+	check(send("GNVTG,95.5,T,,M,2,N,3.7,K,A"), 95.5, 0)
+	check(send("GNVTG,95.5,T,,M,0,N,0,K,A"), -1, 0)
+	check(send("GNHDT,365,T"), -1, -1)
+	check(send("GNHDT,90,T"), -1, 90)
+	now = now.Add(6 * time.Second)
+	check(send("GNGGA,123525,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,"), -1, -1)
+	check(send("GPRMC,123526,A,4807.038,N,01131.000,E,1,0,230394,,,A"), 0, -1)
+	check(send("GNRMC,123527,V,,,,,,,230394,,,"), -1, -1)
 }

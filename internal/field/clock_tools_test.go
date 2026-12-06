@@ -28,7 +28,7 @@ func TestClockCommands(t *testing.T) {
 	}
 }
 func TestAtomicBatchRollbackAndExclusivity(t *testing.T) {
-	m := NewManager()
+	m := newTestManager()
 	defer m.Close()
 	p := newPort()
 	opens := 0
@@ -58,6 +58,7 @@ func TestAtomicBatchRollbackAndExclusivity(t *testing.T) {
 		t.Fatal("opened before validation")
 	}
 	m.open = func(Config) (Port, error) { return newPort(), nil }
+	useExistingGPSD(m, "/dev/gps")
 	if e := m.Connect(testConfig("gps", "/dev/gps")); e != nil {
 		t.Fatal(e)
 	}
@@ -69,7 +70,7 @@ func TestAtomicBatchRollbackAndExclusivity(t *testing.T) {
 	}
 }
 func TestBatchCommonEpochAndObservedState(t *testing.T) {
-	m := NewManager()
+	m := newTestManager()
 	defer m.Close()
 	// A custom profile for ordinary connections must not change initial alignment.
 	if e := m.SetCommands(Commands{Query: "CUSTOM?", Set: "CUSTOM{unix}", Ending: "lf"}); e != nil {
@@ -108,11 +109,19 @@ func TestBatchCommonEpochAndObservedState(t *testing.T) {
 	if _, e = m.SyncAtomicBatch([]string{opened.Devices[0], opened.Devices[0]}); e == nil {
 		t.Fatal("duplicate batch accepted")
 	}
-	m.Close()
+	// A batch write may win the port lock before the background query.
+	// Let each poller issue its first query while the session is still open.
 	for _, p := range ports {
+		deadline := time.Now().Add(time.Second)
+		for !strings.Contains(p.text(), "!T?\r\n") && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
 		if !strings.Contains(p.text(), "!T?\r\n") {
 			t.Fatal("default time query missing", p.text())
 		}
+	}
+	m.Close()
+	for _, p := range ports {
 		select {
 		case <-p.closed:
 		default:
@@ -125,7 +134,7 @@ func TestBatchCommonEpochAndObservedState(t *testing.T) {
 }
 
 func TestAutoClockDirectionAndGuards(t *testing.T) {
-	m := NewManager()
+	m := newTestManager()
 	defer m.Close()
 	p := newPort()
 	m.open = func(Config) (Port, error) { return p, nil }

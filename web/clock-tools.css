@@ -11,7 +11,8 @@
 .clock-actions{margin:14px 0}.clock-tools [data-field="result"]{font:11px/1.8 var(--font-mono);overflow-wrap:anywhere}
 .clock-list-head{display:flex;justify-content:space-between;gap:16px;color:var(--muted);font-size:12px;margin-bottom:8px}
 .clock-port-choice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
-.clock-port-choice span{overflow-wrap:anywhere;min-width:0}.clock-port-time{font-size:12px;text-align:right}
+.clock-port-choice span{overflow-wrap:anywhere;min-width:0}.clock-port-time{font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
+.clock-tools .clock-system-time{text-align:center;font-variant-numeric:tabular-nums}
 .clock-auto-button{white-space:nowrap}
 .field-dialog .clock-auto-button[aria-pressed="true"],.field-dialog .clock-connected-button{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .clock-port-choice input{accent-color:var(--accent)}
@@ -29,10 +30,10 @@
 .field-page .field-devices .field-settings { height:30px;margin:0;padding:0 12px;font:12px var(--font-ui);box-shadow:var(--shadow-island) }
 .field-page .field-devices .readings { display:flex;align-items:center;justify-content:center;gap:14px;margin:0;min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:none }
 .field-page .field-devices .readings::-webkit-scrollbar { display:none }
-.field-page .field-devices .reading { flex:0 0 auto;gap:5px }
+.field-page .field-devices .reading { flex:0 0 auto;gap:5px;align-items:center;text-align:center }
 .field-page .field-devices .reading dt { font-size:10px }
 .field-page .field-devices .reading dt span { margin-left:4px;font-size:10px }
-.field-page .field-devices .reading dd,.field-page .field-devices .coordinate { font:10px/1.4 var(--font-mono) }
+.field-page .field-devices .reading dd,.field-page .field-devices .coordinate { font:10px/1.4 var(--font-mono);font-variant-numeric:tabular-nums }
 .field-page .field-devices .coordinate { flex:0 0 auto }
 .field-page .field-devices .service-error { flex:0 1 auto;max-width:100px;margin:0;font-size:10px }
 @media(max-width:1100px){.field-page .statusbar>.sb-item:last-child{display:none}.field-page .field-devices .readings{justify-content:flex-start;gap:10px}.field-page .statusbar{gap:8px}}

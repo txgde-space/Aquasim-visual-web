@@ -1,6 +1,7 @@
 package field
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +31,10 @@ type SyncResult struct {
 	State         string `json:"state"`
 }
 type DeviceState struct {
+	TrueHeading                         *float64 `json:"trueHeading,omitempty"`
+	CourseOverGround                    *float64 `json:"courseOverGround,omitempty"`
+	headingReceived, courseReceived     time.Time
+	Source                              string      `json:"source,omitempty"`
 	Connected                           bool        `json:"connected"`
 	Port                                string      `json:"port"`
 	BaudRate                            int         `json:"baudRate"`
@@ -68,7 +73,7 @@ type Port interface {
 }
 type session struct {
 	commands *Commands // Optional immutable profile for this connection.
-	port     Port
+	port     io.ReadWriteCloser
 	key      string
 	config   Config
 	done     chan struct{}
@@ -93,22 +98,27 @@ func (s *session) write(command string) error {
 }
 
 type Manager struct {
-	mu         sync.Mutex
-	syncMu     sync.Mutex
-	commands   Commands
-	nextAtomic int
-	closed     bool
-	auto       AutoSyncState
-	autoCancel chan struct{}
-	setClock   func(time.Time) error
-	sessions   map[string]*session
-	states     map[string]DeviceState
-	open       func(Config) (Port, error)
-	now        func() time.Time
+	demoGPS, demoClock string
+	mu                 sync.Mutex
+	syncMu             sync.Mutex
+	commands           Commands
+	nextAtomic         int
+	closed             bool
+	auto               AutoSyncState
+	autoCancel         chan struct{}
+	setClock           func(time.Time) error
+	sessions           map[string]*session
+	states             map[string]DeviceState
+	gpsd               gpsdClient
+	gpsCancel          context.CancelFunc
+	gpsDone            chan struct{}
+	gpsPortKey         string
+	open               func(Config) (Port, error)
+	now                func() time.Time
 }
 
 func NewManager() *Manager {
-	return &Manager{sessions: map[string]*session{}, states: map[string]DeviceState{"gps": {}, "atomic": {}}, open: openPort, now: time.Now, commands: DefaultCommands(), setClock: setSystemClock}
+	return &Manager{sessions: map[string]*session{}, states: map[string]DeviceState{"gps": {}, "atomic": {}}, open: openPort, gpsd: localGPSD(), now: time.Now, commands: DefaultCommands(), setClock: setSystemClock}
 }
 func atomicDevice(s string) bool {
 	if s == "atomic" {
@@ -185,17 +195,31 @@ func openPort(c Config) (Port, error) {
 	return serial.Open(c.Port, &serial.Mode{BaudRate: c.BaudRate, DataBits: c.DataBits, StopBits: stop, Parity: parity})
 }
 func (m *Manager) Connect(c Config) error {
+	if (m.demoGPS != "" && c.Device == "gps" && c.Port == m.demoGPS) || (m.demoClock != "" && atomicDevice(c.Device) && c.Port == m.demoClock) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.connectSerialLocked(c, nil, "virtual")
+	}
+	if c.Device == "gps" {
+		return m.connectGPS(c)
+	}
 	return m.connect(c, nil)
 }
 
 func (m *Manager) connect(c Config, commands *Commands) error {
-	if e := validateConfig(&c); e != nil {
-		return e
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.connectSerialLocked(c, commands, "serial")
+}
+func (m *Manager) connectSerialLocked(c Config, commands *Commands, source string) error {
 	if m.closed {
 		return errors.New("服务正在退出")
+	}
+	if m.sessions[c.Device] != nil {
+		return errors.New("设备已连接，请先断开再更换连接")
+	}
+	if err := validateConfig(&c); err != nil {
+		return err
 	}
 	if atomicDevice(c.Device) {
 		count := 0
@@ -208,14 +232,8 @@ func (m *Manager) connect(c Config, commands *Commands) error {
 			return errors.New("最多连接 64 台原子钟")
 		}
 	}
-	key := portKey(c.Port)
-	for _, s := range m.sessions {
-		if s.key == key {
-			return errors.New("串口已连接；请先断开，GPS 与原子钟不可共用同一串口")
-		}
-	}
-	if m.sessions[c.Device] != nil {
-		return errors.New("设备已连接，请先断开再更换串口")
+	if m.portInUse(portKey(c.Port)) {
+		return errors.New("串口已连接；请先断开，GPS 与原子钟不可共用同一串口")
 	}
 	p, e := m.open(c)
 	if e != nil {
@@ -225,20 +243,91 @@ func (m *Manager) connect(c Config, commands *Commands) error {
 		_ = p.Close()
 		return fmt.Errorf("设置读取超时失败: %w", e)
 	}
-	s := &session{port: p, key: key, config: c, commands: commands, done: make(chan struct{})}
+	state := DeviceState{Connected: true, Source: source, Port: c.Port, BaudRate: c.BaudRate, DataBits: c.DataBits, StopBits: c.StopBits, Parity: c.Parity, PollIntervalMS: c.PollIntervalMS}
+	m.startSession(c, p, state, commands)
+	return nil
+}
+
+func (m *Manager) connectGPS(c Config) error {
+	c.Port = strings.TrimSpace(c.Port)
+	m.mu.Lock()
+	if m.closed || m.gpsDone != nil || m.sessions["gps"] != nil {
+		m.mu.Unlock()
+		return errors.New("服务正在退出或 GPS 已在连接")
+	}
+	// Reserve the selected launch port against concurrent clock connections.
+	// Blank selection allows gpsd to supply its default receiver.
+	busy := false
+	if c.Port != "" {
+		key := portKey(c.Port)
+		busy = m.portInUse(key)
+		m.gpsPortKey = key
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	m.gpsCancel = cancel
+	m.gpsDone = make(chan struct{})
+	m.mu.Unlock()
+
+	stream, err := m.gpsd.connect(ctx, c, busy)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer cancel()
+	close(m.gpsDone)
+	m.gpsDone = nil
+	m.gpsCancel = nil
+	m.gpsPortKey = ""
+	if errors.Is(err, errGPSDeviceMissing) && ctx.Err() == nil && c.Port != "" && c.Port == virtualGPSPort() {
+		return m.connectSerialLocked(c, nil, "virtual")
+	}
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil || m.closed {
+		stream.Close()
+		return errors.New("GPS 连接已取消")
+	}
+	if stream.device != "" && m.portInUse(portKey(stream.device)) {
+		stream.Close()
+		return errors.New("gpsd 设备的串口已被占用")
+	}
+	c.Port = stream.device
+	m.startSession(c, stream, DeviceState{Connected: true, Source: "gpsd", Port: stream.device}, nil)
+	return nil
+}
+
+func (m *Manager) portInUse(key string) bool {
+	if key != "" && key == m.gpsPortKey {
+		return true
+	}
+	for _, s := range m.sessions {
+		if s.key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// Called with m.mu held.
+func (m *Manager) startSession(c Config, port io.ReadWriteCloser, state DeviceState, commands *Commands) {
+	s := &session{port: port, config: c, commands: commands, done: make(chan struct{})}
+	if state.Port != "" {
+		s.key = portKey(state.Port)
+	}
 	m.sessions[c.Device] = s
-	m.states[c.Device] = DeviceState{Connected: true, Port: c.Port, BaudRate: c.BaudRate, DataBits: c.DataBits, StopBits: c.StopBits, Parity: c.Parity, PollIntervalMS: c.PollIntervalMS}
+	m.states[c.Device] = state
 	go m.read(s)
 	if atomicDevice(c.Device) {
 		go m.poll(s)
 	}
-	return nil
 }
 func (m *Manager) Disconnect(device string) error {
 	if !validDevice(device) {
 		return errors.New("device 必须为 gps 或 atomic")
 	}
 	m.mu.Lock()
+	if device == "gps" && m.gpsCancel != nil {
+		m.gpsCancel()
+	}
 	s := m.sessions[device]
 	if m.auto.Enabled && m.auto.Device == device {
 		m.auto.Error = "原子钟已断开，自动同步已关闭"
@@ -259,6 +348,10 @@ func (m *Manager) Disconnect(device string) error {
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
+	gpsDone := m.gpsDone
+	if m.gpsCancel != nil {
+		m.gpsCancel()
+	}
 	m.stopAutoLocked()
 	ids := make([]string, 0, len(m.sessions))
 	for id := range m.sessions {
@@ -267,6 +360,9 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	for _, id := range ids {
 		_ = m.Disconnect(id)
+	}
+	if gpsDone != nil {
+		<-gpsDone
 	}
 	// Wait for an in-flight synchronization after closing ports to unblock writes.
 	m.syncMu.Lock()
@@ -317,7 +413,7 @@ func (m *Manager) read(s *session) {
 		}
 		n, e := s.port.Read(buf)
 		if e != nil {
-			m.fail(s, fmt.Errorf("串口读取失败: %w", e))
+			m.fail(s, fmt.Errorf("设备连接读取失败: %w", e))
 			return
 		}
 		if n == 0 {
@@ -360,10 +456,17 @@ func (m *Manager) consume(s *session, line string) {
 	st.Error = ""
 	st.Raw = bounded(line)
 	if update != nil {
+		switch update.Kind {
+		case "HDT":
+			st.TrueHeading, st.headingReceived = update.TrueHeading, now
+		case "VTG", "RMC":
+			st.CourseOverGround, st.courseReceived = update.CourseOverGround, now
+		}
 		if update.FixValid != nil {
 			st.FixValid = *update.FixValid
 			st.fixReceived = now
 			if !st.FixValid {
+				st.TrueHeading, st.CourseOverGround = nil, nil
 				st.Latitude = nil
 				st.Longitude = nil
 			}
@@ -429,8 +532,31 @@ func (m *Manager) state(device string, now time.Time) DeviceState {
 	st.Stale = !st.Connected || st.received.IsZero() || now.Sub(st.received) > maxAge
 	st.ValidTime = st.ValidTime && st.Connected && !st.timeReceived.IsZero() && now.Sub(st.timeReceived) <= maxAge
 	st.FixValid = st.FixValid && st.Connected && !st.fixReceived.IsZero() && now.Sub(st.fixReceived) <= maxAge
+	if !st.FixValid || now.Sub(st.headingReceived) > maxAge {
+		st.TrueHeading = nil
+	}
+	if !st.FixValid || now.Sub(st.courseReceived) > maxAge {
+		st.CourseOverGround = nil
+	}
 	return st
 }
+
+type GPSPosition struct {
+	Latitude   float64   `json:"latitude"`
+	Longitude  float64   `json:"longitude"`
+	ReceivedAt time.Time `json:"receivedAt"`
+}
+
+func (m *Manager) CurrentPosition() *GPSPosition {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	gps := m.state("gps", m.now())
+	if !gps.Connected || gps.Stale || !gps.FixValid || gps.Error != "" || gps.Latitude == nil || gps.Longitude == nil {
+		return nil
+	}
+	return &GPSPosition{Latitude: *gps.Latitude, Longitude: *gps.Longitude, ReceivedAt: gps.fixReceived.UTC()}
+}
+
 func (m *Manager) Snapshot() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; base-uri 'none'">
+<script>
+// This frame has an opaque origin. Only a dedicated worker runs imported code.
+window.addEventListener('message',function start(event){
+  if(event.source!==parent||!event.ports[0])return
+  window.removeEventListener('message',start)
+  const channel=event.ports[0], {source,kind}=event.data
+  const entry=kind==='rx'?'process':'generate'
+  function workerMain(fn,kind){
+    if(typeof fn!=='function')throw Error('缺少 '+(kind==='rx'?'process(text)':'generate(input)'))
+    const encoder=new TextEncoder()
+    self.onmessage=({data})=>{
+      try{
+        let bytes=0
+        const outputs=data.map(text=>{
+          if(encoder.encode(text).length>65536)throw Error('输入行超过 64 KiB')
+          const value=fn(text)
+          if(value===null||value==='')return null
+          if(typeof value==='string'){
+            const length=encoder.encode(value).length
+            bytes+=length
+            if(length>65536||bytes>131072)throw Error('脚本输出太长')
+            return value
+          }
+          if(kind==='tx'&&(Array.isArray(value)||value instanceof Uint8Array)){
+            if(value.length>16384)throw Error('字节数组超过 16384 字节')
+            for(const n of value)if(!Number.isInteger(n)||n<0||n>255)throw Error('字节值必须在 0–255 之间')
+            return value.length?Uint8Array.from(value):null
+          }
+          throw Error('脚本返回值类型无效')
+        })
+        self.postMessage({outputs})
+      }catch(err){self.postMessage({error:String(err.message||err).slice(0,1024)})}
+    }
+    self.postMessage({ready:true})
+  }
+  const script=source+'\n;('+workerMain.toString()+')(typeof '+entry+'==="function"?'+entry+':null,'+JSON.stringify(kind)+');'
+  const url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}))
+  const worker=new Worker(url)
+  worker.onmessage=e=>{URL.revokeObjectURL(url);channel.postMessage(e.data)}
+  worker.onerror=e=>{channel.postMessage({error:e.message||'脚本编译失败'});e.preventDefault()}
+  channel.onmessage=e=>worker.postMessage(e.data)
+})
+</script>

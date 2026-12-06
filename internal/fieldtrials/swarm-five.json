@@ -1,0 +1,21 @@
+{
+  "schema": "aqua-sim-experiment/v0",
+  "fieldTrial": {
+    "name": "Swarm 五节点湖试",
+    "launchScript": "./run-swarm-lake-5.sh",
+    "launchArgs": ["${start}"],
+    "parameters": [{"key":"start","label":"启动时间（0 或 HH:MM:SS）","value":"0"}],
+    "configFiles": ["scratch/field_test/node.conf", "scratch/field_test/trans_range.conf"],
+    "adapter":"swarm-lake-v1","origin":null
+  },
+  "simStop":"600s","channel":{"type":"","propagation":""},
+  "stack":{"phy":{"type":"","attrs":{}},"mac":{"type":"","attrs":{}},"routing":{"type":""}},
+  "traffic":{"preset":"none"},
+  "nodes":[
+    {"id":1,"name":"N1","x":0,"y":0,"z":0},
+    {"id":2,"name":"N2","x":1000,"y":0,"z":0},
+    {"id":3,"name":"N3","x":2000,"y":0,"z":0},
+    {"id":4,"name":"N4","x":3000,"y":0,"z":0},
+    {"id":5,"name":"N5","x":4000,"y":0,"z":0}
+  ]
+}

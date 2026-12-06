@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 
 	"go.bug.st/serial"
@@ -63,6 +64,21 @@ func (m *Manager) Handler() http.Handler {
 				return
 			}
 			JSON(w, 200, m.Snapshot())
+		case "/api/field/position":
+			if r.Method != "GET" {
+				w.Header().Set("Allow", "GET")
+				failure(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET"))
+				return
+			}
+			fix := m.CurrentPosition()
+			if fix == nil {
+				failure(w, http.StatusConflict, errors.New("标定需要已连接的 GPS 和当前有效定位"))
+				return
+			}
+			JSON(w, http.StatusOK, struct {
+				OK bool `json:"ok"`
+				*GPSPosition
+			}{true, fix})
 		case "/api/field/ports":
 			if r.Method != "GET" {
 				w.Header().Set("Allow", "GET")
@@ -78,7 +94,17 @@ func (m *Manager) Handler() http.Handler {
 				ports = []string{}
 			}
 			sort.Strings(ports)
-			JSON(w, 200, map[string]any{"ok": true, "ports": ports})
+			gpsPorts := append([]string{}, ports...)
+			if m.demoClock != "" {
+				ports = append(ports, m.demoClock)
+			}
+			if m.demoGPS != "" {
+				gpsPorts = append(gpsPorts, m.demoGPS)
+			}
+			if port := virtualGPSPort(); port != "" && !slices.Contains(gpsPorts, port) {
+				gpsPorts = append(gpsPorts, port)
+			}
+			JSON(w, 200, map[string]any{"ok": true, "ports": ports, "gpsPorts": gpsPorts})
 		case "/api/field/connect":
 			if r.Method != "POST" {
 				w.Header().Set("Allow", "POST")

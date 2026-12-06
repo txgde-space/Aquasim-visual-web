@@ -13,11 +13,14 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"aquasim-standalone/internal/field"
+	"aquasim-standalone/internal/fieldtrials"
+	"aquasim-standalone/internal/serialdebug"
 	"aquasim-standalone/internal/simulator"
 )
 
@@ -84,6 +87,27 @@ func run(args []string) error {
 		flags.PrintDefaults()
 	}
 	addr := flags.String("listen", "0.0.0.0:8080", "HTTP listen address")
+	fieldDir := flags.String("field-dir", "", "自定义现场数据目录（脚本放入其 experiments/ 子目录；默认脚本目录在程序旁）")
+	virtualStation := flags.String("virtual-station", "", "演示节点的 GPS 和原子钟 PTY 目录")
+	var projects []string
+	flags.Func("field-project", "限定可编辑的现场工程目录，可重复指定；省略时从场地试验选取 ns-3 源码工程", func(value string) error {
+		dir, err := filepath.Abs(value)
+		if err == nil {
+			dir, err = filepath.EvalSymlinks(dir)
+		}
+		if err != nil {
+			return err
+		}
+		st, err := os.Stat(dir)
+		if err != nil {
+			return err
+		}
+		if !st.IsDir() {
+			return fmt.Errorf("现场工程路径不是目录: %s", dir)
+		}
+		projects = append(projects, dir)
+		return nil
+	})
 	home := flags.String("simulator-home", "", "Optional prepared native ns-3 directory")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -106,10 +130,25 @@ func run(args []string) error {
 		return fmt.Errorf("无法启动服务: %w；如需停止已有 AquaSim 服务，请使用 stop 命令", e)
 	}
 	defer listener.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	manager := field.NewManager()
 	defer manager.Close()
+	if *virtualStation != "" {
+		if err := manager.ConnectVirtualStation(*virtualStation); err != nil {
+			return err
+		}
+	}
 	mux := http.NewServeMux()
+	mux.Handle("/api/field/map/default", defaultFieldMap(fieldMapDirectory()))
+	libraryRoot := filepath.Dir(fieldMapDirectory())
+	if *fieldDir != "" {
+		libraryRoot = *fieldDir
+	}
+	trials := fieldtrials.Handler(ctx, *fieldDir, filepath.Join(libraryRoot, fieldtrials.LibraryDirectory), manager.CurrentPosition, projects...)
+	mux.Handle("/api/field/trials/", trials)
 	mux.Handle("/api/field/", manager.Handler())
+	mux.Handle("/api/serial-debug/", serialdebug.Handler(ctx))
 	sim := simulator.New(*home)
 	defer sim.Close()
 	mux.Handle("/api/run", sim)
@@ -119,8 +158,6 @@ func run(args []string) error {
 	})
 	mux.Handle("/", staticHandler(root))
 	server := &http.Server{Addr: *addr, Handler: field.SameOrigin(mux), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	mux.Handle("/api/service/stop", serviceStopHandler(stop))
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -134,11 +171,12 @@ func run(args []string) error {
 			_ = server.Close()
 		}
 	}()
-	fmt.Printf("AquaSim field server listening on %s (open /field for real experiments)\n", *addr)
+	fmt.Printf("AquaSim field server listening on %s (open /field for field trials)\n", *addr)
 	fmt.Println("按 Ctrl+C 停止，或在另一个终端执行同一程序的 stop 命令（开发模式：go run . stop）。")
 	e = server.Serve(listener)
 	stop()
 	<-shutdownDone
+	trials.Wait()
 	if e != nil && e != http.ErrServerClosed {
 		return e
 	}

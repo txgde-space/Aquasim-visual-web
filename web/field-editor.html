@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/field-editor.css">
+  <link rel="stylesheet" href="/vendor/monaco-0.55.1/vs/editor/editor.main.css">
+  <title>协议源码 · 水声网络试验平台</title>
+</head>
+<body>
+  <header><img src="/favicon.svg" width="28" height="28" alt=""><h1>协议源码</h1><span id="project"></span><a href="/field">试验地图</a></header>
+  <main>
+    <aside aria-label="工程文件"><h2>工程文件</h2>
+      <form id="go"><label for="path">工程相对路径</label><div><input id="path" autocomplete="off" placeholder="src/ 或源码文件路径"><button>打开</button></div></form>
+      <nav id="files" aria-label="工程文件树"></nav>
+      <button id="open-local">打开本机文件…</button><input hidden id="picker" type="file" multiple>
+    </aside>
+    <section aria-label="源码编辑器">
+      <div class="tools"><div id="tabs" aria-label="已打开的文件"></div><button id="save" disabled>保存</button></div>
+      <div class="workspace"><p id="empty">从左侧选择协议源码或试验配置文件。</p><div id="editor"></div></div>
+      <footer><span id="status" role="status"></span><span id="language"></span></footer>
+    </section>
+  </main>
+  <script src="/vendor/monaco-0.55.1/vs/loader.js"></script>
+  <script src="/vendor/monaco-0.55.1/vs/nls.messages.zh-cn.js.js"></script>
+  <script type="module" src="/field-editor.js"></script>
+</body>
+</html>

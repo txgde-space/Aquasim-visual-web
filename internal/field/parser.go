@@ -42,6 +42,7 @@ type GPSUpdate struct {
 	FixQuality                           *int
 	Satellites                           *int
 	Latitude, Longitude, AltitudeM, HDOP *float64
+	TrueHeading, CourseOverGround        *float64
 	Time                                 *time.Time
 	TimeValid                            *bool
 }
@@ -115,6 +116,22 @@ func optionalFloat(s string) *float64 {
 	}
 	return &v
 }
+
+// NMEA true bearings run clockwise from north.
+func trueBearing(raw string) *float64 {
+	value := optionalFloat(raw)
+	if value == nil || *value < 0 || *value > 360 {
+		return nil
+	}
+	return ptr(math.Mod(*value, 360))
+}
+
+func movingCourse(course, knots string) *float64 {
+	if speed := optionalFloat(knots); speed != nil && *speed > 0 {
+		return trueBearing(course)
+	}
+	return nil
+}
 func ParseGPS(line string) (*GPSUpdate, error) {
 	line = strings.TrimSpace(line)
 	if !strings.HasPrefix(line, "$") {
@@ -185,6 +202,17 @@ func ParseGPS(line string) (*GPSUpdate, error) {
 		u.Longitude = &lon
 		u.Time = &t
 		u.TimeValid = ptr(true)
+		if len(fields) <= 12 || fields[12] != "N" {
+			u.CourseOverGround = movingCourse(fields[8], fields[7])
+		}
+	case "HDT":
+		if len(fields) >= 3 && fields[2] == "T" {
+			u.TrueHeading = trueBearing(fields[1])
+		}
+	case "VTG":
+		if len(fields) >= 7 && fields[2] == "T" && fields[6] == "N" && (len(fields) <= 9 || fields[9] != "N") {
+			u.CourseOverGround = movingCourse(fields[1], fields[5])
+		}
 	case "GGA":
 		if len(fields) < 11 {
 			return nil, errors.New("GGA 字段不足")
