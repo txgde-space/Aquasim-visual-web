@@ -1,0 +1,23 @@
+{
+  "schema": "aqua-sim-experiment/v0",
+  "fieldTrial": {
+    "launchScript": "./ns3",
+    "launchArgs": [
+      "run",
+      "scratch/gps-serial-test",
+      "--",
+      "--device=gpsd://127.0.0.1:2947",
+      "--duration=60s"
+    ],
+    "origin": null
+  },
+  "simStop": "60s",
+  "channel": {"type": "", "propagation": ""},
+  "stack": {
+    "phy": {"type": "", "attrs": {}},
+    "mac": {"type": "", "attrs": {}},
+    "routing": {"type": ""}
+  },
+  "nodes": [],
+  "traffic": {"preset": "none"}
+}

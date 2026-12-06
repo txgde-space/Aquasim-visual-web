@@ -1,0 +1,32 @@
+diff --git a/src/aqua-sim-tg/model/aqua-sim-phy-modem.cc b/src/aqua-sim-tg/model/aqua-sim-phy-modem.cc
+--- a/src/aqua-sim-tg/model/aqua-sim-phy-modem.cc
++++ b/src/aqua-sim-tg/model/aqua-sim-phy-modem.cc
+@@ -416,6 +416,8 @@ AquaSimPhyModem::txProcess(Ptr<Packet> p)
+ 	const Time txTime = calcTxTime(p);
+ 
+ 	m_device->SetTransmissionStatus(SEND);
++	// Trace PHY acceptance before the serial worker can modify the packet.
++	NotifyTx(p);
+ 
+ 	sem_wait(&mutex);
+ 	pktQue.push(p);
+diff --git a/src/aqua-sim-tg/model/aqua-sim-phy.cc b/src/aqua-sim-tg/model/aqua-sim-phy.cc
+index 2afc810..91afb71 100644
+--- a/src/aqua-sim-tg/model/aqua-sim-phy.cc
++++ b/src/aqua-sim-tg/model/aqua-sim-phy.cc
+@@ -398,7 +398,6 @@ AquaSimPhy::PktTransmit(Ptr<Packet> p, int channelId)
+     Simulator::Schedule(txTime, &AquaSimPhy::setStatus, this, NIDLE, ast.GetBandId());
+ 
+     NotifyTx(p);
+-    m_txLogger(p, m_sC->GetNoise());
+ 
+     return m_channel.at(channelId)->Recv(p, this);
+ }
+@@ -676,6 +675,7 @@ void
+ AquaSimPhy::NotifyTx(Ptr<Packet> packet)
+ {
+     m_phyTxTrace(packet);
++    m_txLogger(packet, m_sC->GetNoise());
+ }
+ 
+ void

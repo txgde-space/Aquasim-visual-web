@@ -1,5 +1,5 @@
 // Adapter for AquaSimPhy Tx/Rx(Ptr<Packet>, double), calcTxTime and
-// a Tx packet whose leading header is AquaSimPacketStamp. See README.md.
+// the PHY-specific packet layout at the Tx trace.
 #pragma once
 #include "../model/visual-logger.h"
 #include "ns3/aqua-sim-phy.h"
@@ -11,6 +11,11 @@
 namespace ns3 {
 static Time VisualLoggerAirtime(Ptr<AquaSimPhy> phy, Ptr<Packet> packet) {
     auto copy = packet->Copy();
+    TypeId modem;
+    if (TypeId::LookupByNameFailSafe("ns3::AquaSimPhyModem", &modem) &&
+        (phy->GetInstanceTypeId() == modem || phy->GetInstanceTypeId().IsChildOf(modem))) {
+        return phy->calcTxTime(copy); // Serial PHY traces the MAC frame without a channel stamp.
+    }
     AquaSimPacketStamp stamp;
     copy->RemoveHeader(stamp);
     return phy->calcTxTime(copy);

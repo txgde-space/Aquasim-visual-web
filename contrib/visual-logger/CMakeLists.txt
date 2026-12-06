@@ -9,7 +9,7 @@ endif()
 set(aqua_sim_target_name "lib${VISUAL_LOGGER_AQUASIM_MODULE}")
 build_lib(
   LIBNAME visual-logger
-  SOURCE_FILES helper/visual-log-helper.cc
+  SOURCE_FILES helper/visual-log-helper.cc helper/modem-node-log.cc
   HEADER_FILES helper/visual-log-helper.h
   LIBRARIES_TO_LINK ${libcore} ${libnetwork} ${libmobility} ${${aqua_sim_target_name}}
 )

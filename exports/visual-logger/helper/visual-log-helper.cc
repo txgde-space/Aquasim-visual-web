@@ -1,5 +1,7 @@
 #include "visual-log-helper.h"
 #include "../adapters/aqua-sim-adapter.h"
+#include "modem-node-log.h"
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <random>
@@ -32,14 +34,22 @@ struct VisualLogHelper::State {
     VisualLogScope scope;
     std::optional<uint16_t> local;
     std::filesystem::path directory;
+    std::vector<std::function<void()>> modemLogs;
     bool flushed = false;
+    ~State() { CloseModems(); }
+    void CloseModems() {
+        for (auto& close : modemLogs) close();
+        modemLogs.clear();
+    }
     void Flush() {
         if (flushed) return;
+        CloseModems();
+        if (!logger) { flushed = true; return; }
         logger->Finalize();
         if (scope != VisualLogScope::NODE) logger->Write((directory / "net.json").string());
         if (scope != VisualLogScope::NETWORK) {
             for (const auto id : ids) if (!local || *local == id)
-                logger->WriteNode((directory / ("node." + std::to_string(id) + ".json")).string(), id);
+                logger->WriteNode((directory / ("node" + std::to_string(id) + ".json")).string(), id);
         }
         flushed = true;
         logger.reset();
@@ -94,6 +104,44 @@ void VisualLogHelper::Install(const NetDeviceContainer& devices, Time stop) {
     if (m_local) requireId(*m_local);
     for (const auto& item : m_models) requireId(item.first);
     for (const auto& item : m_names) requireId(item.first);
+    if (stop <= Seconds(0)) throw std::runtime_error("Expected positive stop time");
+    if (known.size() != state->ids.size() || known.empty()) throw std::runtime_error("Expected devices with distinct addresses");
+    if (m_scope == VisualLogScope::NODE && m_runId.empty()) {
+        if (const auto group = std::getenv("AQUASIM_RUN_ID"); group && *group) {
+            const std::string id(group);
+            if (id.size() > 80 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != std::string::npos)
+                throw std::runtime_error("Invalid AQUASIM_RUN_ID");
+            m_runId = id;
+        }
+    }
+    const auto runId = m_runId.empty() ? RandomRunId() : m_runId;
+    state->directory = std::filesystem::path(m_directory) / RunTimestamp() / runId;
+    TypeId modem;
+    if (m_scope == VisualLogScope::NODE && TypeId::LookupByNameFailSafe("ns3::AquaSimPhyModem", &modem)) {
+        for (uint32_t i = 0; i < devices.GetN(); ++i) {
+            const auto id = state->ids[i];
+            if (m_local && id != *m_local) continue;
+            const auto device = DynamicCast<AquaSimNetDevice>(devices.Get(i));
+            const auto phy = device->GetPhy();
+            if (!phy || !(phy->GetInstanceTypeId() == modem || phy->GetInstanceTypeId().IsChildOf(modem))) continue;
+            if (const auto dir = std::getenv("AQUASIM_FIELD_DIR"); dir && *dir) state->directory = dir;
+            std::filesystem::create_directories(state->directory);
+            using visual_logger_detail::VisualJsonString;
+            state->modemLogs.push_back(OpenModemNodeLog(device, id, state->directory,
+                VisualJsonString(runId), VisualJsonString(m_names.count(id) ? m_names.at(id) : "Node-" + std::to_string(id)),
+                VisualJsonString(m_models.count(id) ? m_models.at(id) : "auv"), stop));
+        }
+        if (!state->modemLogs.empty()) {
+            if (state->modemLogs.size() != (m_local ? 1 : devices.GetN())) {
+                state->Flush();
+                throw std::runtime_error("Select local modem devices for field NODE capture");
+            }
+            Simulator::ScheduleDestroy([state] { state->Flush(); });
+            m_state = state;
+            return;
+        }
+    }
+    if (std::filesystem::exists(state->directory)) throw std::runtime_error("Log run directory already exists: " + state->directory.string());
     // NodeList unregisters at Destroy. Retain its owner through our flush so
     // Node::Dispose cannot invalidate the final mobility positions beforehand.
     for (size_t i = 0; i < Config::GetRootNamespaceObjectN(); ++i) {
@@ -109,9 +157,6 @@ void VisualLogHelper::Install(const NetDeviceContainer& devices, Time stop) {
             throw std::runtime_error("Logging requires one Aqua-Sim device per node");
         nodes.Add(node);
     }
-    const auto runId = m_runId.empty() ? RandomRunId() : m_runId;
-    state->directory = std::filesystem::path(m_directory) / RunTimestamp() / runId;
-    if (std::filesystem::exists(state->directory)) throw std::runtime_error("Log run directory already exists: " + state->directory.string());
     state->logger.reset(new VisualLogger(nodes, state->ids, stop));
     state->logger->SetRunId(runId);
     for (uint32_t i = 0; i < devices.GetN(); ++i) {
