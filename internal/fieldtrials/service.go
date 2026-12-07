@@ -138,24 +138,26 @@ type profile struct {
 	Trial settings `json:"fieldTrial"`
 }
 type entry struct {
+	Folder string `json:"folder,omitempty"`
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Script string `json:"script,omitempty"`
 }
 type run struct {
-	Group      string             `json:"runId,omitempty"`
-	Finished   int64              `json:"finished,omitempty"`
-	StartGPS   *field.GPSPosition `json:"startGPS,omitempty"`
-	ID         string             `json:"id"`
-	Profile    string             `json:"profile"`
-	Name       string             `json:"name"`
-	Adapter    string             `json:"adapter"`
-	Created    int64              `json:"created"`
-	Log        string             `json:"log"`
-	Command    []string           `json:"command"`
-	WorkingDir string             `json:"workingDirectory,omitempty"`
-	State      string             `json:"state,omitempty"`
-	Detail     string             `json:"detail,omitempty"`
+	LocalAdapter bool               `json:"localAdapter,omitempty"`
+	Group        string             `json:"runId,omitempty"`
+	Finished     int64              `json:"finished,omitempty"`
+	StartGPS     *field.GPSPosition `json:"startGPS,omitempty"`
+	ID           string             `json:"id"`
+	Profile      string             `json:"profile"`
+	Name         string             `json:"name"`
+	Adapter      string             `json:"adapter"`
+	Created      int64              `json:"created"`
+	Log          string             `json:"log"`
+	Command      []string           `json:"command"`
+	WorkingDir   string             `json:"workingDirectory,omitempty"`
+	State        string             `json:"state,omitempty"`
+	Detail       string             `json:"detail,omitempty"`
 }
 type requestError struct {
 	status int
@@ -193,8 +195,23 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 			return s.projectFiles(w, r)
 		}
 	case "adapters":
+		if len(parts) == 2 {
+			return s.editAdapter(w, r, parts[1])
+		}
 		if len(parts) == 1 && r.Method == "GET" {
-			field.JSON(w, 200, adapters)
+			if r.URL.Query().Get("draft") == "1" {
+				field.JSON(w, 200, adapters)
+				return nil
+			}
+			dir, err := s.profileDir(r.URL.Query().Get("profile"))
+			if err != nil {
+				return err
+			}
+			items, err := adapterList(dir)
+			if err != nil {
+				return err
+			}
+			field.JSON(w, 200, items)
 			return nil
 		}
 	case "profiles":
@@ -255,27 +272,29 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 			if cfg.Adapter == "" {
 				cfg.Adapter = "raw"
 			}
-			if _, ok := findAdapter(cfg.Adapter); !ok {
-				return bad("未知适配器")
+			trialDir := filepath.Join(s.library, source.folder)
+			decoderSource, err := adapterSource(trialDir, cfg.Adapter)
+			if err != nil {
+				return err
 			}
 			command, err := launchCommand(cfg)
 			if err != nil {
 				return err
 			}
 			if body.Start {
-				command[0], err = s.libraryScript(command[0])
+				command[0], err = libraryScript(trialDir, command[0])
 				if err != nil {
 					return err
 				}
-			} else if source.script != "" && !filepath.IsAbs(command[0]) {
-				command[0] = filepath.Join(s.library, command[0])
+			} else if (source.folder != "" || source.script != "") && !filepath.IsAbs(command[0]) {
+				command[0] = filepath.Join(trialDir, command[0])
 			}
 			if cfg.Group != "" && !validID.MatchString(cfg.Group) {
 				return bad("场次标识仅支持 1–80 位字母、数字、横线和下划线")
 			}
-			info := run{ID: id(), Group: cfg.Group, Name: cfg.Name, Profile: body.Profile, Adapter: cfg.Adapter, Command: command, Created: time.Now().UnixMilli()}
+			info := run{LocalAdapter: decoderSource != nil, ID: id(), Group: cfg.Group, Name: cfg.Name, Profile: body.Profile, Adapter: cfg.Adapter, Command: command, Created: time.Now().UnixMilli()}
 			if body.Start {
-				info.WorkingDir, err = cfg.resolveRoot(s.library)
+				info.WorkingDir, err = cfg.resolveRoot(trialDir)
 				if err != nil {
 					return err
 				}
@@ -289,6 +308,12 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 				info.State = "running"
 				if s.currentPosition != nil {
 					info.StartGPS = s.currentPosition()
+				}
+			}
+			if info.LocalAdapter {
+				if err = save(filepath.Join(rd, adapterSnapshot), decoderSource); err != nil {
+					os.RemoveAll(rd)
+					return err
 				}
 			}
 			if err = save(filepath.Join(rd, "profile.json"), data); err != nil {
@@ -393,7 +418,7 @@ type event struct {
 	Issue   string   `json:"issue,omitempty"`
 }
 
-func interpret(line []byte, adapter string) (event, error) {
+func interpret(line []byte, a adapter) (event, error) {
 	var e event
 	if err := json.Unmarshal(line, &e.frame); err != nil {
 		return e, err
@@ -406,7 +431,7 @@ func interpret(line []byte, adapter string) (event, error) {
 		return e, err
 	}
 	e.Size = len(data)
-	if a, ok := findAdapter(adapter); ok && a.decode != nil && e.Result == "ok" {
+	if a.decode != nil && e.Result == "ok" {
 		d, err := a.decode(data)
 		if err != nil {
 			e.Issue = err.Error()
@@ -461,6 +486,10 @@ func downloadJournal(w http.ResponseWriter, r *http.Request, path, runID string)
 
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, dir string) error {
 	info, finished, err := s.readRun(dir)
+	if err != nil {
+		return err
+	}
+	a, err := runAdapter(dir, info)
 	if err != nil {
 		return err
 	}
@@ -565,7 +594,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, dir string) err
 				partial = partial[:0]
 				continue
 			}
-			ev, parseErr := interpret(line, info.Adapter)
+			ev, parseErr := interpret(line, a)
 			if parseErr != nil || skipped {
 				kind = "invalid"
 				payload = []byte(`"无效或过长的节点日志行"`)

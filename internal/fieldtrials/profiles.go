@@ -16,7 +16,7 @@ import (
 	"aquasim-standalone/internal/field"
 )
 
-type profileFile struct{ path, script string }
+type profileFile struct{ path, script, folder string }
 type document map[string]json.RawMessage
 
 func libraryID(stem string) string { return fmt.Sprintf("file-%x", sha256.Sum256([]byte(stem))) }
@@ -64,24 +64,74 @@ func (s *Service) sources() (map[string]profileFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.collectFiles(result, "", files)
 	for _, f := range files {
-		if !f.Type().IsRegular() || strings.HasPrefix(f.Name(), ".") {
+		if !f.IsDir() || strings.HasPrefix(f.Name(), ".") {
 			continue
 		}
-		ext := filepath.Ext(f.Name())
+		children, err := os.ReadDir(filepath.Join(s.library, f.Name()))
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.collectFiles(result, f.Name(), children)
+	}
+	return result, nil
+}
+
+// Inspect just the top level of each experiment, never its ns-3 build or source tree.
+func (s *Service) collectFiles(result map[string]profileFile, folder string, files []os.DirEntry) {
+	dir := filepath.Join(s.library, folder)
+	profiles := make(map[string]profileFile)
+	configured := make(map[string]bool)
+	for _, file := range files {
+		if !file.Type().IsRegular() || strings.HasPrefix(file.Name(), ".") {
+			continue
+		}
+		ext := filepath.Ext(file.Name())
 		if ext != ".sh" && ext != ".json" {
 			continue
 		}
-		stem := strings.TrimSuffix(f.Name(), ext)
-		key := libraryID(stem)
-		source := result[key]
-		source.path = filepath.Join(s.library, stem+".json")
+		stem := strings.TrimSuffix(file.Name(), ext)
+		entry := profiles[stem]
+		entry.folder = folder
+		entry.path = filepath.Join(dir, stem+".json")
 		if ext == ".sh" {
-			source.script = f.Name()
+			entry.script = file.Name()
+		} else if folder != "" {
+			// A project can also contain compile_commands.json and tool configuration.
+			st, err := file.Info()
+			if err != nil || st.Size() > 2<<20 {
+				continue
+			}
+			data, err := entry.read()
+			var cfg profile
+			if err != nil || json.Unmarshal(data, &cfg) != nil || cfg.Trial.Name == "" {
+				continue
+			}
+			configured[stem] = true
 		}
-		result[key] = source
+		profiles[stem] = entry
 	}
-	return result, nil
+	for stem, f := range profiles {
+		if len(configured) != 0 && !configured[stem] {
+			continue
+		}
+		result[libraryID(filepath.ToSlash(filepath.Join(folder, stem)))] = f
+	}
+}
+
+func (s *Service) profileDir(profileID string) (string, error) {
+	if profileID == "" {
+		return s.library, nil
+	}
+	source, err := s.profileSource(profileID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(s.library, source.folder), nil
 }
 func (s *Service) profileSource(id string) (profileFile, error) {
 	all, err := s.sources()
@@ -111,9 +161,9 @@ func (s *Service) profiles(w http.ResponseWriter, r *http.Request, parts []strin
 				continue
 			}
 			if err == nil && json.Unmarshal(data, &p) == nil && p.Trial.Name != "" {
-				out = append(out, entry{ID: key, Name: p.Trial.Name, Script: f.script})
+				out = append(out, entry{ID: key, Name: p.Trial.Name, Script: f.script, Folder: f.folder})
 			} else if f.script != "" {
-				out = append(out, entry{ID: key, Name: f.script, Script: f.script})
+				out = append(out, entry{ID: key, Name: f.script, Script: f.script, Folder: f.folder})
 			}
 		}
 		sort.Slice(out, func(i, j int) bool {
@@ -147,8 +197,8 @@ func (s *Service) profiles(w http.ResponseWriter, r *http.Request, parts []strin
 		return requestError{404, "未知试验接口"}
 	}
 	var body struct {
-		ID, Scope string
-		Document  document
+		ID, Scope, CopyFrom string
+		Document            document
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body) != nil || body.Document == nil {
 		return bad("配置 JSON 无效")
@@ -159,12 +209,14 @@ func (s *Service) profiles(w http.ResponseWriter, r *http.Request, parts []strin
 		if body.Scope == "topology" {
 			return bad("请先保存试验参数")
 		}
-		stem := id()
-		body.ID = libraryID(stem)
-		file.path = filepath.Join(s.library, stem+".json")
-		if err := os.MkdirAll(s.library, 0755); err != nil {
-			return err
+		if body.CopyFrom != "" {
+			source, err := s.profileSource(body.CopyFrom)
+			if err != nil {
+				return err
+			}
+			file.folder = source.folder
 		}
+
 	} else {
 		f, err := s.profileSource(body.ID)
 		if err != nil {
@@ -222,10 +274,40 @@ func (s *Service) profiles(w http.ResponseWriter, r *http.Request, parts []strin
 	if err != nil {
 		return err
 	}
+	var newDir string
+	if body.ID == "" {
+		stem := id()
+		if err := os.MkdirAll(s.library, 0755); err != nil {
+			return err
+		}
+		if body.CopyFrom == "" {
+			folder := strings.TrimSpace(trial.Name)
+			if filepath.Base(folder) != folder || strings.HasPrefix(folder, ".") || strings.ContainsAny(folder, `/\:`) || len(folder) > 160 {
+				folder = stem
+			}
+			newDir = filepath.Join(s.library, folder)
+			err := os.Mkdir(newDir, 0755)
+			if errors.Is(err, os.ErrExist) {
+				folder += "-" + stem
+				newDir = filepath.Join(s.library, folder)
+				err = os.Mkdir(newDir, 0755)
+			}
+			if err != nil {
+				return err
+			}
+			file.folder = folder
+			stem = "experiment"
+		}
+		file.path = filepath.Join(s.library, file.folder, stem+".json")
+		body.ID = libraryID(filepath.ToSlash(filepath.Join(file.folder, stem)))
+	}
 	if err := save(file.path, data); err != nil {
+		if newDir != "" {
+			_ = os.Remove(newDir)
+		}
 		return err
 	}
-	field.JSON(w, 200, entry{ID: body.ID, Name: trial.Name, Script: file.script})
+	field.JSON(w, 200, entry{ID: body.ID, Name: trial.Name, Script: file.script, Folder: file.folder})
 	return nil
 }
 

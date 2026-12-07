@@ -76,6 +76,9 @@ def write_demo_profile(library, observer, ns3, protocol):
     library.mkdir(mode=0o700, parents=True, exist_ok=True)
     tdma = protocol == 'tdma'
     stem = f'virtual-tdma-n{observer}' if tdma else f'virtual-lake-n{observer}'
+    if not any((library / (stem + ext)).exists() for ext in ('.sh', '.json')):
+        library = library / stem
+        library.mkdir(mode=0o700, exist_ok=True)
     script = library / (stem + '.sh')
     if not script.exists():
         command = 'run-tdma' if tdma else 'run'

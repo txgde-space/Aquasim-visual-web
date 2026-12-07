@@ -16,6 +16,10 @@ func (s *Service) replay(w http.ResponseWriter, dir string) error {
 	if err != nil {
 		return err
 	}
+	a, err := runAdapter(dir, info)
+	if err != nil {
+		return err
+	}
 	profileData, err := os.ReadFile(filepath.Join(dir, "profile.json"))
 	if err != nil {
 		return err
@@ -81,7 +85,7 @@ func (s *Service) replay(w http.ResponseWriter, dir string) error {
 		if !isFrame {
 			continue
 		}
-		event, err := interpret(line, info.Adapter)
+		event, err := interpret(line, a)
 		if err != nil {
 			skipped++
 			continue

@@ -1,5 +1,33 @@
-# Field experiments
+# 现场试验目录
 
-Place launch scripts here when running `go run .` from the project root.
-A script such as `lake-five.sh` can have a matching `lake-five.json` configuration.
-Open the field experiment library and refresh it to discover new scripts.
+每个试验放在 `experiments/` 的一个直属子目录。将现有 ns-3 工程放在这里时，保留工程本身所需的源码、构建产物和配置文件。例如：
+
+```text
+experiments/
+└── xxx/
+    ├── ns3
+    ├── run.sh
+    ├── experiment.json
+    ├── lake-tdma.adapter.js
+    └── scratch/
+```
+
+在完整配置的 `fieldTrial` 中设置 `"launchScript": "./run.sh"`、`"ns3Root": "."` 和 `"adapter": "lake-tdma"`。运行目录留空也默认是 `xxx/`。若工程在 `xxx/ns-3/`，设置 `"ns3Root": "./ns-3"`；脚本和适配器仍放在 `xxx/`。试验库只检查子目录的第一层。
+
+只有启动脚本时，刷新试验库即可选中它。首次「保存参数」在同目录生成与脚本同名的 JSON。已有完整配置时，试验库按配置列出试验。网页新建的试验首次保存到以试验名命名的子目录；「另存为」在当前目录保存另一份配置，可继续使用相同的脚本和适配器。旧的平铺文件仍可使用。
+
+## 在试验库中添加现场解包适配器
+
+在真实试验页选择试验，点击「试验参数 → 新建适配器」，输入编号并编写 `decode(bytes)`。新建试验可直接点「保存试验并新建适配器」。输入十六进制样例帧并点击「试解码」可查看当前草稿的结果。点击「保存适配器」写入当前试验目录；点击「保存参数」保存适配器选择。选中自定义适配器后，点击「编辑适配器」可继续修改。
+
+也可将 `<id>.adapter.js` 放在与启动脚本相同的试验子目录，例如 `experiments/xxx/`。编号为 1–80 个小写英文字母、数字、下划线或连字符，内置的 `raw`、`swarm-lake-v1`、`tdma-lake-v1` 已被占用。不同子目录可以各自使用同名适配器。
+
+例如，把 [五节点 TDMA 示例](../exports/field-logger/lake-tdma.adapter.js) 复制为 `experiments/xxx/lake-tdma.adapter.js`。在真实试验页点击「试验库 → 刷新」，选择试验，在「适配器」中选择 `lake-tdma` 并保存参数。手写 JSON 时，在现有的 `fieldTrial` 对象中设置 `"adapter": "lake-tdma"`。
+
+文件定义同步函数 `decode(bytes)`。输入是单帧原始 MAC 数据的 `Uint8Array`，长度、字节序、头部和载荷按协议处理。返回的 `sender` 是发送节点号（1–65535），`kind` 是非空帧类型。可选 `reports` 中每项用 `node` 表示位置的来源节点，`version` 表示报告版本，`x`、`y` 为相对试验原点的米制坐标，`vx`、`vy` 为米/秒。不能解码时抛出带原因的异常，现场记录仍保留原始帧。只有收发结果为 `ok` 的帧进入解码。
+
+自定义适配器在独立解码进程中逐帧运行，每帧有独立的 JavaScript 上下文。网页试解码、现场解码和场次导出共用最多两个进程，正在执行和排队的请求合计最多 8 个。每个解码进程中，适配器可用的 WebAssembly 线性内存上限为 128 MiB，进程本身另有运行开销。单次输出在编码过程中限制为 256 KiB。超时或进程异常时保留原始帧并显示解码问题，空闲进程在一分钟后回收。
+
+适配器须自包含，文件上限为 256 KiB，执行限时 100 毫秒。服务首次使用自定义适配器时需要初始化内嵌引擎，这段时间单独计算。开始场次时服务校验并保存当时的适配器源码。以后修改适配器只影响新场次，已有场次的现场流和回放导出继续使用各自保存的版本。原始 NODE 日志下载保留采集数据。
+
+维护内嵌引擎时，修改 `internal/fieldtrials/decoder/guest/`、其共享 Go 代码或 Goja 版本后，在项目根目录运行 `go generate ./internal/fieldtrials/decoder` 更新 `guest.wasm.gz`，再构建服务程序。

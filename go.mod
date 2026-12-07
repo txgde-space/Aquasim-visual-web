@@ -4,8 +4,9 @@ go 1.26.0
 
 require (
 	github.com/dop251/goja v0.0.0-20261110204830-f493a2b600d6
+	github.com/tetratelabs/wazero v1.11.0
 	go.bug.st/serial v1.6.2
-	golang.org/x/sys v0.0.0-20220829200755-d48e67d00261
+	golang.org/x/sys v0.38.0
 	golang.org/x/text v0.43.0
 )
 

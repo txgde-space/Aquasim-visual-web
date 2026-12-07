@@ -21,6 +21,7 @@ import (
 
 	"aquasim-standalone/internal/field"
 	"aquasim-standalone/internal/fieldtrials"
+	"aquasim-standalone/internal/fieldtrials/decoder"
 	"aquasim-standalone/internal/serialdebug"
 	"aquasim-standalone/internal/simulator"
 )
@@ -72,6 +73,13 @@ func staticHandler(root fs.FS) http.Handler {
 }
 func main() {
 	args := os.Args[1:]
+	if len(args) == 2 && args[0] == decoder.WorkerArg {
+		if err := decoder.Serve(args[1]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	defer fieldtrials.CloseAdapterWorkers()
 	var reply *os.File
 	if defaultBackground && len(args) > 0 && args[0] == "__background" {
 		args = args[1:]

@@ -58,7 +58,7 @@ func TestCompactTDMA(t *testing.T) {
 func TestRawObservationSurvivesDecodeFailure(t *testing.T) {
 	b := []byte(`{"at":1,"node":2,"direction":"rx","result":"ok","hex":"ff"}`)
 	for _, a := range adapters {
-		e, err := interpret(b, a.ID)
+		e, err := interpret(b, a)
 		if err != nil || e.Size != 1 || e.Decoded != nil || (e.Issue != "") != (a.decode != nil) {
 			t.Fatal(e, err)
 		}

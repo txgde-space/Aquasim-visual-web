@@ -107,8 +107,8 @@ func (s *Service) launchOutput(w http.ResponseWriter, r *http.Request, dir strin
 }
 
 // Only scripts installed by the server operator in the experiment library are runnable.
-func (s *Service) libraryScript(name string) (string, error) {
-	root, err := filepath.Abs(s.library)
+func libraryScript(dir, name string) (string, error) {
+	root, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
@@ -118,7 +118,7 @@ func (s *Service) libraryScript(name string) (string, error) {
 	}
 	path = filepath.Clean(path)
 	if filepath.Dir(path) != root || filepath.Ext(path) != ".sh" || strings.HasPrefix(filepath.Base(path), ".") {
-		return "", bad("请选择 experiments 目录中的 .sh 启动脚本")
+		return "", bad("请选择当前试验目录中的 .sh 启动脚本")
 	}
 	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() {

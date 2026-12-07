@@ -8,16 +8,17 @@ import (
 )
 
 type adapter struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	decode func([]byte) (*decoded, error)
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Editable bool   `json:"editable,omitempty"`
+	decode   func([]byte) (*decoded, error)
 }
 
 // The same registry serves the selector, validates runs and dispatches decoding.
 var adapters = []adapter{
-	{"raw", "基础收发", nil},
-	{"swarm-lake-v1", "Swarm · 五节点", decodeSwarm},
-	{"tdma-lake-v1", "TDMA · 五节点", decodeTDMA},
+	{"raw", "基础收发", false, nil},
+	{"swarm-lake-v1", "Swarm · 五节点", false, decodeSwarm},
+	{"tdma-lake-v1", "TDMA · 五节点", false, decodeTDMA},
 }
 
 func findAdapter(id string) (adapter, bool) {
@@ -32,8 +33,8 @@ func findAdapter(id string) (adapter, bool) {
 type report struct {
 	Node    int     `json:"node"`
 	Version int     `json:"version"`
-	X       uint16  `json:"x"`
-	Y       uint16  `json:"y"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
 	VX      float64 `json:"vx"`
 	VY      float64 `json:"vy"`
 }
@@ -42,7 +43,7 @@ type report struct {
 func decodeKinematics(node, version int, state []byte) report {
 	return report{
 		Node: node, Version: version,
-		X: binary.BigEndian.Uint16(state[:2]), Y: binary.BigEndian.Uint16(state[2:4]),
+		X: float64(binary.BigEndian.Uint16(state[:2])), Y: float64(binary.BigEndian.Uint16(state[2:4])),
 		VX: float64(int(state[4])-128) / 20, VY: float64(int(state[5])-128) / 20,
 	}
 }

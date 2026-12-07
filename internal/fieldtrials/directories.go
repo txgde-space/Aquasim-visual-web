@@ -14,11 +14,16 @@ func (s *Service) directories(w http.ResponseWriter, r *http.Request) error {
 		return requestError{405, "目录选择仅支持浏览"}
 	}
 	name := r.URL.Query().Get("path")
-	if name == "" && len(s.projects) > 0 {
+	profileID := r.URL.Query().Get("profile")
+	if name == "" && profileID == "" && len(s.projects) > 0 {
 		name = s.projects[0]
 	}
 	if !filepath.IsAbs(name) {
-		name = filepath.Join(s.library, name)
+		base, err := s.profileDir(profileID)
+		if err != nil {
+			return err
+		}
+		name = filepath.Join(base, name)
 	}
 	dir, err := filepath.Abs(name)
 	if err != nil {
