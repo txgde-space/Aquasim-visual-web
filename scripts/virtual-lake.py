@@ -123,7 +123,7 @@ def serve(args):
             print(f'N{node}  GPS {gps[node][2]}  原子钟 {clock_path}', flush=True)
         env = dict(os.environ, LAKE_PYTHON=sys.executable, LAKE_DRIVER=str(Path(__file__).resolve()),
                    LAKE_STATIONS=str(root), LAKE_OBSERVER=str(station))
-        web = subprocess.Popen([args.web.resolve(), '-listen', f'127.0.0.1:{args.port}',
+        web = subprocess.Popen([args.web.resolve(), '-foreground', '-listen', f'127.0.0.1:{args.port}',
                                 '-field-dir',data,'-virtual-station',root/f'N{station}'],env=env)
         stack.callback(stop, web)
         deadline = time.monotonic()

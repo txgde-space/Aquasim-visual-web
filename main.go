@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -70,13 +71,27 @@ func staticHandler(root fs.FS) http.Handler {
 	})
 }
 func main() {
-	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+	args := os.Args[1:]
+	var reply *os.File
+	if defaultBackground && len(args) > 0 && args[0] == "__background" {
+		args = args[1:]
+		reply = backgroundReplyPipe()
+	}
+	if err := run(args, reply); err != nil && !errors.Is(err, flag.ErrHelp) {
+		if reply != nil {
+			_ = json.NewEncoder(reply).Encode(startupReply{Error: err.Error()})
+		}
 		log.Print(err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+type startupReply struct {
+	Address string
+	Error   string
+}
+
+func run(args []string, reply *os.File) error {
 	stopping := len(args) > 0 && args[0] == "stop"
 	if stopping {
 		args = args[1:]
@@ -86,6 +101,7 @@ func run(args []string) error {
 		fmt.Fprintln(flags.Output(), "Usage: aquasim [stop] [-listen 0.0.0.0:8080] [-simulator-home path]\nDevelopment: go run . [stop] [flags]")
 		flags.PrintDefaults()
 	}
+	foreground := flags.Bool("foreground", !defaultBackground, "在前台运行，可按 Ctrl+C 停止")
 	addr := flags.String("listen", "0.0.0.0:8080", "HTTP listen address")
 	fieldDir := flags.String("field-dir", "", "自定义现场数据目录（脚本放入其 experiments/ 子目录；默认脚本目录在程序旁）")
 	virtualStation := flags.String("virtual-station", "", "演示节点的 GPS 和原子钟 PTY 目录")
@@ -117,6 +133,9 @@ func run(args []string) error {
 	}
 	if stopping {
 		return stopService(*addr)
+	}
+	if !*foreground && reply == nil {
+		return startBackground(args)
 	}
 	root, e := fs.Sub(assets, "web")
 	if e != nil {
@@ -159,6 +178,12 @@ func run(args []string) error {
 	mux.Handle("/", staticHandler(root))
 	server := &http.Server{Addr: *addr, Handler: field.SameOrigin(mux), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	mux.Handle("/api/service/stop", serviceStopHandler(stop))
+	if reply != nil {
+		if err := json.NewEncoder(reply).Encode(startupReply{Address: listener.Addr().String()}); err != nil {
+			return err
+		}
+		reply.Close()
+	}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -171,8 +196,10 @@ func run(args []string) error {
 			_ = server.Close()
 		}
 	}()
-	fmt.Printf("AquaSim field server listening on %s (open /field for field trials)\n", *addr)
-	fmt.Println("按 Ctrl+C 停止，或在另一个终端执行同一程序的 stop 命令（开发模式：go run . stop）。")
+	fmt.Printf("AquaSim field server listening on %s (open /field for field trials)\n", listener.Addr())
+	if reply == nil {
+		fmt.Println("按 Ctrl+C 停止，或在另一个终端执行同一程序的 stop 命令（开发模式：go run . stop）。")
+	}
 	e = server.Serve(listener)
 	stop()
 	<-shutdownDone

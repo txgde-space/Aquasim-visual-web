@@ -58,7 +58,7 @@ func stopTarget(addr string) (string, error) {
 	case "localhost":
 	default:
 		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-			return "", fmt.Errorf("stop 仅连接本机；请使用默认监听地址或回环地址，指定 LAN 地址运行的服务请在原终端按 Ctrl+C 停止")
+			return "", fmt.Errorf("stop 仅连接本机；请使用默认监听地址或回环地址，仅绑定 LAN 地址时可向 AquaSim 进程发送 SIGTERM，或在前台按 Ctrl+C 停止")
 		}
 	}
 	return "http://" + net.JoinHostPort(host, port), nil
