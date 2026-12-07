@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -262,4 +263,108 @@ func TestCloseCancelsActiveBuild(t *testing.T) {
 		t.Fatal("closed service started another build")
 	}
 	s.Close() // shutdown paths may close defensively twice
+}
+
+func TestCollectOnlyReservedRunLog(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.CreateTemp(dir, "net.aqua-visual-*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.WriteFile(filepath.Join(dir, "net.other.json"), []byte(`{"other":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectLog(f); err == nil {
+		t.Fatal("empty run accepted")
+	}
+	valid := `{"nodes":[],"packets":[],"movements":[]}`
+	if _, err := f.WriteString(valid); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := collectLog(f); err != nil || got != valid {
+		t.Fatal(got, err)
+	}
+	if err := f.Truncate(1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectLog(f); err == nil {
+		t.Fatal("incomplete JSON accepted")
+	}
+	if err := f.Truncate(maxRunLogBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectLog(f); err == nil {
+		t.Fatal("oversize accepted")
+	}
+	if err := os.Rename(f.Name(), filepath.Join(dir, "original")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectLog(f); err == nil {
+		t.Fatal("missing log accepted")
+	}
+	if err := os.Symlink(filepath.Join(dir, "net.other.json"), f.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectLog(f); err == nil {
+		t.Fatal("replaced log accepted")
+	}
+}
+
+func TestRunReturnsOnlyItsGeneratedSceneLog(t *testing.T) {
+	t.Setenv("AQUASIM_CACHE_DIR", t.TempDir())
+	home := testHome(t)
+	s := New(home)
+	defer s.Close()
+	signature, err := inputSignature(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := parseCatalog(catalogOutput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveCache(home, signature, catalog)
+	defer forgetCache(home)
+
+	logPattern := regexp.MustCompile(`std::ofstream replay\("(net\.aqua-visual-[^"]+\.json)"\)`)
+	var runLog, generatedName string
+	s.runCommand = func(cwd string, _ time.Duration, program string, args ...string) (string, error) {
+		if program == "cmake" {
+			if len(args) >= 4 && args[2] == "--target" {
+				id := strings.TrimPrefix(args[3], "scratch_")
+				source, err := os.ReadFile(filepath.Join(cwd, "scratch", id+".cc"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				match := logPattern.FindSubmatch(source)
+				if match == nil {
+					t.Fatal("generated scene missing run log filename")
+				}
+				generatedName = string(match[1])
+				return "", os.WriteFile(filepath.Join(cwd, "build", "scratch", id), nil, 0700)
+			}
+			return "", nil
+		}
+		if err := os.WriteFile(filepath.Join(cwd, "net.other.json"), []byte(`{"other":true}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if runLog == "" {
+			return "", nil
+		}
+		return "", os.WriteFile(filepath.Join(cwd, generatedName), []byte(runLog), 0600)
+	}
+	request := map[string]any{"spec": fixtureSpec()}
+	w := call(s, "/api/run", request)
+	body := decode(t, w)
+	if w.Code != 500 || body["ok"] != false || body["log"] != nil || body["logName"] != generatedName {
+		t.Fatal(w.Code, body)
+	}
+	previous := generatedName
+	runLog = `{"packets":[],"movements":[]}`
+	w = call(s, "/api/run", request)
+	body = decode(t, w)
+	if w.Code != 200 || body["ok"] != true || body["log"] != runLog || body["logName"] != generatedName || generatedName == previous {
+		t.Fatal(w.Code, body)
+	}
 }

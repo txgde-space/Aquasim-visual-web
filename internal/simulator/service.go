@@ -19,7 +19,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -422,70 +421,67 @@ func (s *Service) run(w http.ResponseWriter, home string, spec any) {
 			return
 		}
 	}
-	logName := "net.aqua-visual-" + identifier() + ".json"
+	// Keep the descriptor from creation through collection. The generated C++
+	// opens this exact filename with truncation in its working directory.
+	logFile, err := os.CreateTemp(home, "net.aqua-visual-*.json")
+	if err != nil {
+		fail(w, 500, fmt.Errorf("创建本场仿真日志失败：%w", err))
+		return
+	}
+	defer logFile.Close()
+	logName := filepath.Base(logFile.Name())
 	code, e := generate(spec, catalog, logName)
 	if e != nil {
+		os.Remove(logFile.Name())
 		fail(w, 400, e)
 		return
 	}
-	start := time.Now()
-	_, runOut, e := s.program(home, code)
+	_, runOut, runErr := s.program(home, code)
 	out += runOut
-	logText, actualName := collectLog(home, start, logName)
-	result := response{"ok": e == nil, "stdout": out, "log": nil, "logName": actualName, "command": "CMake scratch build + native executable"}
-	if logText != "" {
+	logText, logErr := collectLog(logFile)
+	result := response{"ok": runErr == nil && logErr == nil, "stdout": out, "log": nil, "logName": logName, "command": "CMake scratch build + native executable"}
+	if logErr == nil {
 		result["log"] = logText
 	}
-	if e != nil {
-		result["error"] = e.Error()
+	if err := errors.Join(runErr, logErr); err != nil {
+		result["error"] = err.Error()
 		reply(w, 500, result)
 		return
 	}
 	reply(w, 200, result)
 }
-func collectLog(home string, start time.Time, wanted string) (string, string) {
-	type hit struct {
-		file     string
-		modified time.Time
+
+const maxRunLogBytes = 64 << 20
+
+func collectLog(f *os.File) (string, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
 	}
-	var hits []hit
-	for _, dir := range []string{home, filepath.Join(home, "scratch")} {
-		entries, _ := os.ReadDir(dir)
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || !strings.HasPrefix(name, "net.") || (strings.HasPrefix(name, "net.aqua-visual-") && name != wanted) {
-				continue
-			}
-			info, e := entry.Info()
-			if e == nil && info.ModTime().After(start) && info.Size() <= 64<<20 {
-				hits = append(hits, hit{filepath.Join(dir, name), info.ModTime()})
-			}
-		}
+	current, err := os.Lstat(f.Name())
+	if err != nil {
+		return "", fmt.Errorf("本场仿真日志不可用：%w", err)
 	}
-	sort.Slice(hits, func(i, j int) bool {
-		a, b := filepath.Base(hits[i].file) == wanted, filepath.Base(hits[j].file) == wanted
-		if a != b {
-			return a
-		}
-		return hits[i].modified.After(hits[j].modified)
-	})
-	for _, h := range hits {
-		b, e := os.ReadFile(h.file)
-		if e != nil {
-			continue
-		}
-		if filepath.Base(h.file) == wanted && len(hits) > 1 {
-			var data struct {
-				Packets   []any `json:"packets"`
-				Movements []any `json:"movements"`
-			}
-			if json.Unmarshal(b, &data) != nil || (len(data.Packets) == 0 && len(data.Movements) == 0) {
-				continue
-			}
-		}
-		return string(b), filepath.Base(h.file)
+	if !current.Mode().IsRegular() || !os.SameFile(current, info) {
+		return "", errors.New("本场仿真日志已被替换")
 	}
-	return "", ""
+	if info.Size() > maxRunLogBytes {
+		return "", errors.New("本场仿真日志超过 64 MiB")
+	}
+	data, err := io.ReadAll(io.NewSectionReader(f, 0, maxRunLogBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxRunLogBytes {
+		return "", errors.New("本场仿真日志超过 64 MiB")
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return "", errors.New("本场仿真没有写入日志")
+	}
+	if !json.Valid(data) {
+		return "", errors.New("本场仿真日志不是完整 JSON")
+	}
+	return string(data), nil
 }
 func (s *Service) directories(w http.ResponseWriter, home string) {
 	entries, e := os.ReadDir(home)
