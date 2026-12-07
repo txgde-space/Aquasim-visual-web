@@ -107,10 +107,10 @@
 .field-settings-block h3 {margin:0;padding-inline-start:8px;border-inline-start:3px solid var(--accent);font:700 14px/1.35 var(--font-ui)}
 .field-settings-block .trial-hint,.field-settings-block .trial-summary {margin:0}
 .field-settings-block code {display:block;overflow-wrap:anywhere;white-space:pre-wrap;font-family:var(--font-mono)}
-.field-calibration {position:absolute;z-index:9;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
-.field-calibration button {width:36px;height:36px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:var(--panel-solid);color:var(--text)}
-.field-calibration button:disabled {color:var(--muted);cursor:not-allowed}
-.field-calibration button[aria-pressed=true] {color:var(--accent)}
+.field-calibration {position:absolute;z-index:11;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+.field-calibration > button {width:36px;height:36px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:var(--panel-solid);color:var(--text)}
+.field-calibration > button:disabled {color:var(--muted);cursor:not-allowed}
+.field-calibration > button[aria-pressed=true] {color:var(--accent)}
 .field-calibration output {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:max-content;max-width:55vw;background:var(--panel-solid);font-size:12px}
 .field-page .gps-control.gps-field .gps-readout {bottom:54px}
 .field-color-palette {margin:0;border:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -163,7 +163,7 @@
 .temp-coordinate-row svg {flex:none;color:var(--muted)}
 .temp-coordinate-row:hover .temp-coordinate-value,.temp-coordinate-row:focus-visible .temp-coordinate-value {text-decoration:underline}
 .temp-copy-status:not(:empty) {position:absolute;right:0;bottom:-5px;background:var(--panel-solid);color:var(--accent);font-size:10px}
-.field-marker-card .trial-actions {border-top:1px solid var(--line);padding-top:10px}
+.field-marker-card .trial-actions {border-top:1px solid var(--line);padding-top:10px;flex-wrap:wrap}
 .field-marker-card .field-marker-remove,.field-clear-dialog .field-clear-confirm {border-color:#c13740;background:#b52e37;color:#fff}
 .field-marker-card .field-marker-remove:hover,.field-clear-dialog .field-clear-confirm:hover {background:#98242c}
 .field-delete-layer {position:absolute;inset:0;z-index:9;touch-action:none;cursor:url('/field-delete-cursor.svg') 10 10,crosshair}
@@ -213,3 +213,15 @@
 .field-source-dialog>header {display:flex;align-items:center;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--line)}
 .field-source-dialog iframe {display:block;width:100%;height:100%;border:0}
 .replay-page .gps-control {top:var(--dock-gap);left:var(--dock-gap);right:auto;bottom:auto;align-items:flex-start;flex-direction:column-reverse}
+.field-adapter-dialog {width:min(740px,calc(100vw - 24px))}
+.field-adapter-dialog[open] {display:grid;gap:12px}
+.field-adapter-dialog textarea.select {min-height:12em;font:13px/1.5 var(--font-mono);white-space:pre;tab-size:2}
+.field-adapter-dialog pre {margin:0;padding:10px;max-height:22dvh;overflow:auto;background:var(--sunken);color:var(--text);border-radius:var(--r-md);font:12px/1.4 var(--font-mono)}
+.field-adapter-dialog [role=alert] {margin:0;overflow-wrap:anywhere}
+
+.field-geo-editor {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin-block:6px}
+.field-geo-editor label {display:grid;gap:2px;font-size:11px}
+.field-geo-editor input {width:100%;min-width:0;box-sizing:border-box}
+.field-geo-editor button {justify-self:start}
+.field-geo-editor small {grid-column:1/-1}
+.field-trial-dialog .trial-actions [aria-pressed=true] {border-color:var(--accent);color:var(--accent)}

@@ -4,10 +4,9 @@ import {l as nodeModelTypes, at as ref, w as computed, T as h, j as component, Z
 const mapCorner = ref(null)
 export const showFieldOrigin = ref(false)
 const showNavigation = ref(true)
-const emptyTrial = () => ({launchScript: '', ns3Root:'', launchArgs: [], origin: mapCorner.value, originMode:'map', name: '新的试验', adapter: 'raw', parameters: [], configFiles: []})
+const emptyTrial = () => ({launchScript: '', ns3Root:'', launchArgs: [], origin: mapCorner.value, originMode:'map', name: '新的试验', adapter: 'raw', runId:'', observerNodeId:null, parameters: [], configFiles: []})
 export const fieldTrial = ref(emptyTrial())
 const draftKey = 'aquasim_field_experiment_v1'
-let restored = false
 const revision = ref(0)
 
 function position(value, label) {
@@ -18,7 +17,7 @@ function position(value, label) {
   return {longitude: value.longitude, latitude: value.latitude}
 }
 
-function parseTrial(value) {
+export function parseTrial(value) {
   if (value === undefined) return emptyTrial()
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('场地试验配置格式错误')
   const {launchScript = '', ns3Root = value.workingDirectory ?? '', launchArgs = [], origin = null} = value
@@ -124,13 +123,10 @@ export function setupFieldFiles(editor, project) {
       try { fieldTrial.value = value ?? emptyTrial() } finally { replacing = false }
     },
     draft(documentJson, load, failed) {
-      if (!restored) {
-        restored = true
-        try {
-          const saved = localStorage.getItem(draftKey)
-          if (saved) load(saved)
-        } catch (err) { failed('恢复场地试验草稿失败：' + err.message) }
-      }
+      try {
+        const saved = localStorage.getItem(draftKey)
+        if (saved) load(saved)
+      } catch (err) { failed('恢复场地试验草稿失败：' + err.message) }
       watch(documentJson, text => {
         try { localStorage.setItem(draftKey, text) }
         catch { failed('浏览器无法保存草稿，请导出试验配置') }
@@ -393,10 +389,29 @@ export function gpsBearing(gps) {
 }
 
 export const FieldCalibration={
-  props:{project:Function,disabled:Boolean},
+  props:{project:Function,placeMarker:Function,disabled:Boolean},
   emits:['locate'],
   setup(props,{emit}){
     const latest=useFieldGPS()
+    const dialog=ref(null), longitude=ref(''), latitude=ref(''), east=ref(''), north=ref(''), mode=ref('geo'), issue=ref('')
+    function openMarkerForm() {
+      longitude.value=''; latitude.value=''; east.value=''; north.value=''; issue.value=''
+      dialog.value.showModal()
+    }
+    function createMarker(event) {
+      event.preventDefault()
+      try {
+        if(mode.value==='xy') {
+          if(!east.value.trim()||!north.value.trim())throw Error('请填写 X 和 Y')
+          props.placeMarker({x:Number(east.value),y:Number(north.value)})
+        } else {
+        if (!longitude.value.trim() || !latitude.value.trim()) throw Error('请填写经度和纬度')
+        const point=position({longitude:Number(longitude.value),latitude:Number(latitude.value)},'临时标点')
+        props.placeMarker({lon:point.longitude,lat:point.latitude})
+        }
+        dialog.value.close()
+      } catch (err) { issue.value=err.message }
+    }
     function unavailable() {
       const gps = latest.value
       if (!gps?.connected) return '请先连接 GPS'
@@ -419,6 +434,27 @@ export const FieldCalibration={
         h('svg',{viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':'true',stroke:'currentColor','stroke-width':1.8,'stroke-linejoin':'round'},[
           h('path',{d:'M20 4 14 20 11 13 4 10 Z',fill:showNavigation.value?'currentColor':'none'}),
           !showNavigation.value&&h('path',{d:'M3 3 21 21','stroke-linecap':'round'})
+        ])]),
+      h('button',{type:'button',class:'toolbar-btn',disabled:props.disabled,'aria-haspopup':'dialog',
+        title:'输入经纬度创建临时标点','aria-label':'输入经纬度创建临时标点',onClick:openMarkerForm},[
+        h('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'none',stroke:'currentColor','stroke-width':1.8,'aria-hidden':'true'},[
+          h('path',{d:'M18 10c0 4.5-6 10-6 10s-6-5.5-6-10a6 6 0 1 1 12 0Z'}),
+          h('path',{d:'M12 7v6m-3-3h6'})])]),
+      h('dialog',{ref:dialog,class:'field-trial-dialog','aria-label':'经纬度标点',
+        onKeydown:event=>event.stopPropagation()},[
+        h('form',{onSubmit:createMarker},[
+          h('h2',null,'临时标点'),
+          h('div',{class:'trial-actions'},[['geo','经纬度标点'],['xy','XY 标点']].map(([key,label])=>
+            button(label,()=>{mode.value=key;issue.value=''}, {'aria-pressed':mode.value===key}))),
+          mode.value==='xy' ? [
+            input('X 东（米）',east,{type:'number',step:'any',required:true}),
+            input('Y 北（米）',north,{type:'number',step:'any',required:true})
+          ] : [
+          input('经度（°）',longitude,{type:'number',min:-180,max:180,step:'any',required:true,autofocus:true}),
+          input('纬度（°）',latitude,{type:'number',min:-90,max:90,step:'any',required:true})],
+          issue.value && h('p',{role:'alert'},issue.value),
+          h('div',{class:'trial-actions'},[button('取消',()=>dialog.value.close()),
+            h('button',{type:'submit',class:'btn primary'},'创建临时标点')])
         ])])
     ])
   }
@@ -436,7 +472,8 @@ export function dismissFieldDetailsOnOutsidePress(getPanel, close) {
     gesture = null
     const panel = getPanel()
     if (!panel || !panel.getClientRects().length || event.composedPath().includes(panel) ||
-        event.target.closest?.('.field-calibration button')) return
+        event.target.closest?.('.field-calibration') ||
+        ((event.button===2 || event.ctrlKey) && event.target.closest?.('.field-map-marker'))) return
     gesture = event.pointerId
     consume(event)
     close()
@@ -463,8 +500,9 @@ export function dismissFieldDetailsOnOutsidePress(getPanel, close) {
 }
 
 export const FieldMapMarkers = {
-  props:{marker:Object, selected:String, cursor:Object, screen:Function, project:Function, width:Number, height:Number},
-  emits:['select','remove'],
+  props:{marker:Object, selected:String, cursor:Object, screen:Function, project:Function, width:Number, height:Number,
+    editable:Boolean,canConvert:Boolean},
+  emits:['select','remove','convert'],
   setup(props,{emit}) {
     const latest = useFieldGPS()
     watch(()=>showNavigation.value && !!gpsLocated(latest.value),visible=>{
@@ -522,9 +560,13 @@ export const FieldMapMarkers = {
       if (!(x>=0 && y>=0 && x<=props.width && y<=props.height)) return null
       return [
         h('button',{type:'button',class:'field-map-marker',style:{left:x+'px',top:y+'px'},
-          title:'标记','aria-label':'标记','aria-pressed':props.selected==='marker',onClick:()=>emit('select','marker')}),
+          title:'临时标点','aria-label':'临时标点','aria-pressed':props.selected==='marker',onClick:()=>emit('select','marker'),
+          onContextmenu:event=>{event.preventDefault();event.stopPropagation();emit('select','marker')}}),
         props.selected==='marker'&&coordinateCard('标记',point.position,xy,x,y,
           h('div',{class:'trial-actions'},[
+            props.editable && h('button',{type:'button',class:'btn btn-compact',disabled:!props.canConvert,
+              title:props.canConvert?'在此位置创建普通节点':'节点数已达上限',
+              onClick:()=>emit('convert',xy)},'转为普通节点'),
             h('button',{type:'button',class:'btn btn-compact',disabled:!Number.isFinite(point.position?.lon)||!Number.isFinite(point.position?.lat),
               onClick:()=>setFieldOrigin(point.position.lon,point.position.lat)},'设为坐标原点'),
             h('button',{type:'button',class:'btn btn-compact field-marker-remove',onClick:()=>emit('remove')},'移除')
@@ -635,5 +677,40 @@ export const FieldDeleteLayer = {
         h('span',{class:'field-delete-hint'},[item?'点击删除'+item.name:'点击要删除的对象',' · 右键或',h('kbd',null,'Esc'),'退出'])
       ])
     }
+  }
+}
+
+export function useNavigationPosition(project) {
+  const gps=useFieldGPS()
+  return computed(()=>showNavigation.value && gpsLocated(gps.value) && fieldTrial.value.origin
+    ? projectFix(gps.value,fieldTrial.value.origin,project) : null)
+}
+
+export const FieldNodeGeoEditor = {
+  props:{node:Object, disabled:Boolean, unproject:Function, project:Function, valid:Function},
+  emits:['move'],
+  setup(props,{emit}) {
+    const lon=ref(''), lat=ref(''), error=ref('')
+    watch(()=>[props.node.node_id,props.node.x,props.node.y,geoOrigin()?.lon,geoOrigin()?.lat],()=>{
+      const origin=geoOrigin(), at=origin && props.unproject(props.node,origin)
+      lon.value=at?.lon.toFixed(7)??'';lat.value=at?.lat.toFixed(7)??'';error.value=''
+    },{immediate:true})
+    function apply(event) {
+      event.preventDefault()
+      const origin=geoOrigin(), point={lon:Number(lon.value),lat:Number(lat.value)}
+      if(!origin || props.disabled)return
+      if(!lon.value.trim()||!lat.value.trim()||!props.valid(point,origin)){
+        error.value='经纬度超出当前原点的投影范围';return
+      }
+      const xy=props.project(point,origin)
+      emit('move',{node_id:props.node.node_id,...xy})
+      error.value=''
+    }
+    return ()=>h('form',{class:'field-geo-editor',onSubmit:apply},[
+      input('经度（°）',lon,{type:'number',min:-180,max:180,step:'any',required:true,disabled:props.disabled||!geoOrigin()}),
+      input('纬度（°）',lat,{type:'number',min:-90,max:90,step:'any',required:true,disabled:props.disabled||!geoOrigin()}),
+      h('button',{class:'btn btn-compact',type:'submit',disabled:props.disabled||!geoOrigin()},'应用经纬度'),
+      !geoOrigin()&&h('small',null,'请先设置坐标原点'),error.value&&h('small',{role:'alert'},error.value)
+    ])
   }
 }
