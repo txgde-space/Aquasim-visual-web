@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -257,18 +258,21 @@ func (m *Manager) connectGPS(c Config) error {
 	}
 	// Reserve the selected launch port against concurrent clock connections.
 	// Blank selection allows gpsd to supply its default receiver.
-	busy := false
 	if c.Port != "" {
 		key := portKey(c.Port)
-		busy = m.portInUse(key)
+		if m.portInUse(key) {
+			m.mu.Unlock()
+			return errors.New("所选 GPS 串口已被占用")
+		}
 		m.gpsPortKey = key
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	m.gpsCancel = cancel
 	m.gpsDone = make(chan struct{})
+	gpsd := m.gpsd
 	m.mu.Unlock()
 
-	stream, err := m.gpsd.connect(ctx, c, busy)
+	stream, err := gpsd.connect(ctx, c, m.reserveDiscoveredGPSPort)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer cancel()
@@ -291,8 +295,49 @@ func (m *Manager) connectGPS(c Config) error {
 		return errors.New("gpsd 设备的串口已被占用")
 	}
 	c.Port = stream.device
+	m.gpsd.previous = gpsDeviceFile{path: c.Port, info: stream.identity}
 	m.startSession(c, stream, DeviceState{Connected: true, Source: "gpsd", Port: stream.device}, nil)
+	if stream.identity != nil {
+		go m.watchGPSPort(m.sessions["gps"], stream)
+	}
 	return nil
+}
+
+func (m *Manager) reserveDiscoveredGPSPort(port string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := portKey(port)
+	if m.portInUse(key) {
+		return errors.New("gpsd 设备的串口已被占用")
+	}
+	m.gpsPortKey = key
+	return nil
+}
+
+// gpsd can keep the TCP subscription open after a USB receiver is unplugged.
+// Compare the device inode as well as its path to catch fast same-name swaps.
+var errGPSRemoved = errors.New("已拔出或更换")
+
+func (m *Manager) watchGPSPort(s *session, stream *gpsdStream) {
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-ticker.C:
+			info, err := m.gpsd.stat(stream.device)
+			if errors.Is(err, os.ErrNotExist) || (err == nil && !os.SameFile(stream.identity, info)) {
+				m.mu.Lock()
+				if m.sessions["gps"] == s {
+					m.gpsd.previous.removed = true
+				}
+				m.mu.Unlock()
+				m.fail(s, fmt.Errorf("GPS 串口 %s %w，请选择当前串口并重新连接", stream.device, errGPSRemoved))
+				return
+			}
+		}
+	}
 }
 
 func (m *Manager) portInUse(key string) bool {
@@ -325,7 +370,9 @@ func (m *Manager) Disconnect(device string) error {
 		return errors.New("device 必须为 gps 或 atomic")
 	}
 	m.mu.Lock()
+	var pending chan struct{}
 	if device == "gps" && m.gpsCancel != nil {
+		pending = m.gpsDone
 		m.gpsCancel()
 	}
 	s := m.sessions[device]
@@ -333,8 +380,20 @@ func (m *Manager) Disconnect(device string) error {
 		m.auto.Error = "原子钟已断开，自动同步已关闭"
 		m.stopAutoLocked()
 	}
+	var stopErr error
+	if device == "gps" && s != nil {
+		if stream, ok := s.port.(*gpsdStream); ok && !m.closed {
+			if err := stream.stopPeer(); err != nil {
+				stopErr = fmt.Errorf("已断开 GPS 订阅，结束共享 gpsd 失败：%w", err)
+			}
+		}
+		s.close()
+	}
 	delete(m.sessions, device)
 	state := m.states[device]
+	if stopErr != nil {
+		state.Error = bounded(stopErr.Error())
+	}
 	state.Connected = false
 	state.FixValid = false
 	state.ValidTime = false
@@ -343,7 +402,10 @@ func (m *Manager) Disconnect(device string) error {
 	if s != nil {
 		s.close()
 	}
-	return nil
+	if pending != nil {
+		<-pending
+	}
+	return stopErr
 }
 func (m *Manager) Close() {
 	m.mu.Lock()
@@ -371,6 +433,14 @@ func (m *Manager) Close() {
 func (m *Manager) fail(s *session, e error) {
 	m.mu.Lock()
 	if m.sessions[s.config.Device] == s {
+		if s.config.Device == "gps" {
+			if stream, ok := s.port.(*gpsdStream); ok && errors.Is(e, errGPSRemoved) && !m.closed {
+				if err := stream.stopPeer(); err != nil {
+					e = fmt.Errorf("%w；结束共享 gpsd 失败：%v", e, err)
+				}
+			}
+			s.close()
+		}
 		delete(m.sessions, s.config.Device)
 		if m.auto.Enabled && m.auto.Device == s.config.Device {
 			m.auto.Error = "串口连接失败，自动同步已关闭：" + bounded(e.Error())
