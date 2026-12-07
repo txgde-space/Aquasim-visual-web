@@ -1,10 +1,13 @@
 package field
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -141,7 +144,7 @@ func TestAutoClockDirectionAndGuards(t *testing.T) {
 	if e := m.Connect(testConfig("atomic", "/dev/auto")); e != nil {
 		t.Fatal(e)
 	}
-	c := AutoSyncConfig{Enabled: true, Device: "atomic", Direction: "atomic-to-system", IntervalSeconds: 60, MaxStepSeconds: 5}
+	c := AutoSyncConfig{Enabled: true, Device: "atomic", Direction: "atomic-to-system", IntervalSeconds: 60}
 	if m.ConfigureAuto(c) == nil {
 		t.Fatal("enabled without fresh sample")
 	}
@@ -157,13 +160,10 @@ func TestAutoClockDirectionAndGuards(t *testing.T) {
 	if e := m.ConfigureAuto(c); e != nil {
 		t.Fatal(e)
 	}
-	if calls != 0 {
-		t.Fatal("setting changed system clock immediately")
+	if calls != 1 || m.Snapshot().ClockTools.Auto.LastAction != "system-set" {
+		t.Fatal("enabling did not set the clock immediately")
 	}
 	cancel := m.autoCancel
-	if !m.autoTick(c, cancel) || calls != 1 {
-		t.Fatal("atomic to system did not execute")
-	}
 	m.consume(m.sessions["atomic"], strconv.FormatInt(time.Now().Unix(), 10))
 	if !m.autoTick(c, cancel) || calls != 1 || m.Snapshot().ClockTools.Auto.LastAction != "within-resolution" {
 		t.Fatal("quantized sample stepped already-close clock")
@@ -181,20 +181,13 @@ func TestAutoClockDirectionAndGuards(t *testing.T) {
 	if m.autoTick(c, cancel) {
 		t.Fatal("cancelled auto tick applied")
 	}
-	m.consume(m.sessions["atomic"], "1700000000")
-	if e := m.ConfigureAuto(c); e != nil {
-		t.Fatal(e)
-	}
-	if m.autoTick(c, m.autoCancel) || calls != 1 || m.Snapshot().ClockTools.Auto.Enabled {
-		t.Fatal("large step guard failed")
-	}
 	m.consume(m.sessions["atomic"], strconv.FormatInt(time.Now().Add(2*time.Second).Unix(), 10))
 	m.setClock = func(time.Time) error { return errors.New("permission denied") }
-	if e := m.ConfigureAuto(c); e != nil {
-		t.Fatal(e)
+	if e := m.ConfigureAuto(c); e == nil || !strings.Contains(e.Error(), "permission") {
+		t.Fatal("immediate clock error not returned", e)
 	}
-	if m.autoTick(c, m.autoCancel) || !strings.Contains(m.Snapshot().ClockTools.Auto.Error, "permission") {
-		t.Fatal("privilege failure not surfaced")
+	if state := m.Snapshot().ClockTools.Auto; state.Enabled || !strings.Contains(state.Error, "permission") {
+		t.Fatal("failed clock write left automation enabled", state)
 	}
 	c.Direction = "system-to-atomic"
 	if e := m.ConfigureAuto(c); e != nil {
@@ -207,4 +200,46 @@ func TestAutoClockDirectionAndGuards(t *testing.T) {
 	if m.Snapshot().ClockTools.Auto.Enabled {
 		t.Fatal("disconnect left automation enabled")
 	}
+}
+
+func TestAutoClockHTTPImmediateAndPeriodic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestManager()
+		defer m.Close()
+		m.open = func(Config) (Port, error) { return newPort(), nil }
+		var writes []time.Time
+		m.setClock = func(target time.Time) error { writes = append(writes, target); return nil }
+		if err := m.Connect(testConfig("atomic", "/dev/test-clock")); err != nil {
+			t.Fatal(err)
+		}
+		s := m.sessions["atomic"]
+		setSample := func(target time.Time) { m.consume(s, strconv.FormatInt(target.Unix(), 10)) }
+		ahead := time.Now().Add(72 * time.Hour)
+		setSample(ahead)
+		// Old clients still send maxStepSeconds; the current UI omits it.
+		body := `{"enabled":true,"direction":"atomic-to-system","device":"atomic","intervalSeconds":60,"maxStepSeconds":60}`
+		w := httptest.NewRecorder()
+		m.Handler().ServeHTTP(w, httptest.NewRequest("POST", "/api/field/atomic-auto", strings.NewReader(body)))
+		var status Status
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &status) != nil || !status.ClockTools.Auto.Enabled ||
+			status.ClockTools.Auto.LastAction != "system-set" || len(writes) != 1 || !writes[0].Equal(ahead) {
+			t.Fatal(w.Code, w.Body, writes)
+		}
+		time.Sleep(59 * time.Second)
+		if len(writes) != 1 {
+			t.Fatal("unexpected write before interval", writes)
+		}
+		behind := time.Now().Add(-72 * time.Hour)
+		setSample(behind)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(writes) != 2 || !writes[1].Equal(behind.Add(time.Second)) {
+			t.Fatal("periodic check did not apply large backward correction", writes)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if st := m.Snapshot().ClockTools.Auto; st.Enabled || st.Error == "" || len(writes) != 2 {
+			t.Fatal("stale sample was used", st, writes)
+		}
+	})
 }

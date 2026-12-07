@@ -88,7 +88,6 @@ type AutoSyncState struct {
 	Device          string `json:"device"`
 	Direction       string `json:"direction"`
 	IntervalSeconds int    `json:"intervalSeconds"`
-	MaxStepSeconds  int    `json:"maxStepSeconds"`
 	LastAt          string `json:"lastAt,omitempty"`
 	LastAction      string `json:"lastAction,omitempty"`
 	Error           string `json:"error,omitempty"`
@@ -284,7 +283,8 @@ type AutoSyncConfig struct {
 	Device          string `json:"device"`
 	Direction       string `json:"direction"`
 	IntervalSeconds int    `json:"intervalSeconds"`
-	MaxStepSeconds  int    `json:"maxStepSeconds"`
+	// Older web clients include this field. It no longer limits clock corrections.
+	MaxStepSeconds int `json:"maxStepSeconds,omitempty"`
 }
 
 func (m *Manager) ConfigureAuto(c AutoSyncConfig) error {
@@ -305,9 +305,6 @@ func (m *Manager) ConfigureAuto(c AutoSyncConfig) error {
 	if c.IntervalSeconds < 5 || c.IntervalSeconds > 86400 {
 		return errors.New("自动同步间隔必须为 5–86400 秒")
 	}
-	if c.MaxStepSeconds < 1 || c.MaxStepSeconds > 86400 {
-		return errors.New("最大允许时间差必须为 1–86400 秒")
-	}
 	if !atomicDevice(c.Device) || m.sessions[c.Device] == nil {
 		return errors.New("请选择已连接的原子钟")
 	}
@@ -317,14 +314,18 @@ func (m *Manager) ConfigureAuto(c AutoSyncConfig) error {
 	m.stopAutoLocked()
 	cancel := make(chan struct{})
 	m.autoCancel = cancel
-	m.auto = AutoSyncState{Enabled: true, Device: c.Device, Direction: c.Direction, IntervalSeconds: c.IntervalSeconds, MaxStepSeconds: c.MaxStepSeconds}
+	m.auto = AutoSyncState{Enabled: true, Device: c.Device, Direction: c.Direction, IntervalSeconds: c.IntervalSeconds}
+	if c.Direction == "atomic-to-system" {
+		if err := m.applyAutoLocked(c, cancel); err != nil {
+			return err
+		}
+	}
 	go m.autoLoop(c, cancel)
 	return nil
 }
 func (m *Manager) autoLoop(c AutoSyncConfig, cancel <-chan struct{}) {
 	ticker := time.NewTicker(time.Duration(c.IntervalSeconds) * time.Second)
 	defer ticker.Stop()
-	// First tick follows the explicitly chosen interval; enabling is not a hidden immediate write.
 	for {
 		select {
 		case <-cancel:
@@ -340,15 +341,18 @@ func (m *Manager) autoTick(c AutoSyncConfig, cancel <-chan struct{}) bool {
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.autoCancel != cancel || !m.auto.Enabled {
-		m.mu.Unlock()
 		return false
 	}
+	return m.applyAutoLocked(c, cancel) == nil
+}
+
+// Both locks are held. Only serial writes release mu so disconnect can unblock them.
+func (m *Manager) applyAutoLocked(c AutoSyncConfig, cancel <-chan struct{}) error {
 	s := m.sessions[c.Device]
 	now := m.now()
 	st := m.state(c.Device, now)
-	commands := m.commands
-	m.mu.Unlock()
 	var e error
 	var target time.Time
 	lastAction := "atomic-command-sent"
@@ -361,13 +365,7 @@ func (m *Manager) autoTick(c AutoSyncConfig, cancel <-chan struct{}) bool {
 			target, e = time.Parse(time.RFC3339Nano, st.UTCTime)
 			if e == nil {
 				target = target.Add(now.Sub(st.timeReceived))
-				delta := target.Sub(now)
-				if delta < 0 {
-					delta = -delta
-				}
-				if delta > time.Duration(c.MaxStepSeconds)*time.Second {
-					e = errors.New("原子钟与系统时间差超出允许值，自动同步已关闭，请核对设备日期与时间源")
-				} else if delta < time.Second {
+				if target.Sub(now).Abs() < time.Second {
 					// An integer-second reply does not identify the phase within that second.
 					// Do not repeatedly step an already-close system clock using a quantized sample.
 					lastAction = "within-resolution"
@@ -380,20 +378,20 @@ func (m *Manager) autoTick(c AutoSyncConfig, cancel <-chan struct{}) bool {
 	} else {
 		target = now
 		var command string
-		command, e = commands.render(target)
+		command, e = m.commands.render(target)
 		if e == nil {
+			m.mu.Unlock()
 			e = s.write(command)
+			m.mu.Lock()
+			if m.autoCancel != cancel {
+				return errors.New("自动同步已关闭")
+			}
 		}
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.autoCancel != cancel {
-		return false
 	}
 	if e != nil {
 		m.auto.Error = e.Error()
 		m.stopAutoLocked()
-		return false
+		return e
 	}
 	m.auto.LastAt = m.now().UTC().Format(time.RFC3339Nano)
 	m.auto.LastAction = lastAction
@@ -403,5 +401,5 @@ func (m *Manager) autoTick(c AutoSyncConfig, cancel <-chan struct{}) bool {
 		st.LastSync = &SyncResult{Source: "system", SentAt: now.UTC().Format(time.RFC3339Nano), TargetUTCTime: target.UTC().Format(time.RFC3339Nano), State: "sent"}
 		m.states[c.Device] = st
 	}
-	return true
+	return nil
 }

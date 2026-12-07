@@ -1,3 +1,4 @@
+import {fieldTime} from './field-time.js'
 // Native browser module. No build tools or external resources.
 let hardware, controller, panel, latest, ports = [], busy = false, autoBusy = false, autoError = '', statusError = ''
 let returnFocus
@@ -22,13 +23,14 @@ function render() {
  const autoButton=hardware.querySelector('[data-auto-system]')
  text(autoButton,autoBusy?'正在处理…':state.enabled?'已开启自动同步系统时间':'自动同步系统时间')
  autoButton.setAttribute('aria-pressed',String(state.enabled))
- autoButton.title=state.enabled?'点击关闭自动同步系统时间':'点击开启自动同步系统时间'
+ autoButton.title=state.enabled?'点击关闭自动同步系统时间':'立即按主原子钟校时，之后每 60 秒检查一次'
  autoButton.disabled=autoBusy || !!statusError || (!state.enabled && !latest.atomic.connected)
  const info=hardware.querySelector('[data-auto-status]')
- text(info, statusError || autoError || state.error || (state.enabled?'每 60 秒使用原子钟同步服务端系统时间':'原子钟 → 服务端系统时间'))
+ const syncResult=state.lastAction==='system-set'?'已校准系统时间':state.lastAction==='within-resolution'?'时差小于 1 秒':''
+ text(info, statusError || autoError || state.error || (state.enabled?[syncResult,'每 '+state.intervalSeconds+' 秒检查一次'].filter(Boolean).join(' · '):'原子钟 → 服务端系统时间'))
  info.classList.toggle('error',!!(statusError || autoError || state.error))
  if(!panel)return
- text(field('system'),latest.systemTime+' UTC')
+ text(field('system'),fieldTime(latest.systemTime)+' UTC+8')
  const available=[...new Set([...ports,...Object.values(latest.atomics||{}).filter(st=>st.connected).map(st=>st.port)])].sort()
  for(const [port,row]of rows)if(!available.includes(port)){row.remove();rows.delete(port);selected.delete(port)}
  for(const port of available){
@@ -42,7 +44,7 @@ function render() {
   }
   const entry=deviceAt(port),st=entry?.[1],gps=latest.gps.connected&&latest.gps.port===port
   const input=row.querySelector('input');input.checked=selected.has(port);input.disabled=busy||gps
-  text(row.lastChild,gps?'GPS 正在使用':st?(st.utcTime?`${st.utcTime}${st.stale?'（过期）':''}`:'等待时间回复')+(st.error?' · '+st.error:''):'未连接')
+  text(row.lastChild,gps?'GPS 正在使用':st?(st.utcTime?`${fieldTime(st.utcTime)}${st.stale?'（过期）':''}`:'等待时间回复')+(st.error?' · '+st.error:''):'未连接')
  }
  field('empty').hidden=available.length>0
  panel.querySelector('[data-batch]').disabled=busy||!!statusError||selected.size===0||state.enabled
@@ -79,7 +81,7 @@ function open(button){
  returnFocus=button;panel=document.createElement('dialog');panel.className='clock-tools';panel.setAttribute('aria-label','初始对钟')
  panel.innerHTML=`<header><h2>初始对钟</h2><button class="btn btn-compact" data-close>关闭</button></header>
  <p class="hint clock-system-time">服务端系统时间：<span data-field="system" class="mono">—</span></p>
- <section><div class="clock-list-head"><span>原子钟串口</span><span>当前原子钟时间 · UTC</span></div><div data-field="ports"></div><p class="hint" data-field="empty">尚未发现串口</p></section>
+ <section><div class="clock-list-head"><span>原子钟串口</span><span>当前原子钟时间 · UTC+8</span></div><div data-field="ports"></div><p class="hint" data-field="empty">尚未发现串口</p></section>
  <div class="clock-actions"><button class="btn" data-batch disabled>与系统对时</button><button class="btn btn-compact" data-refresh>刷新串口列表</button></div>
  <p class="hint" data-field="auto-hint"></p><div data-field="result" aria-live="polite"></div><p data-field="notice" role="status"></p>`
  selected.clear();for(const st of Object.values(latest?.atomics||{}))if(st.connected)selected.add(st.port)
@@ -93,7 +95,7 @@ function open(button){
   const {result}=await api('atomic-batch-sync',{devices:ids})
   const box=field('result');if(!box)return
   box.replaceChildren();const summary=document.createElement('p')
-  text(summary,`统一写入时间 ${result.targetUtcTime} · ${result.rows.filter(row=>!row.error).length}/${result.rows.length} 台指令写入完成`);box.append(summary)
+  text(summary,`统一写入时间 ${fieldTime(result.targetUtcTime)} UTC+8 · ${result.rows.filter(row=>!row.error).length}/${result.rows.length} 台指令写入完成`);box.append(summary)
   for(const row of result.rows){const p=document.createElement('p');text(p,`${row.port}：${row.error?'失败 '+row.error:'已发送，请核对读回时间'}`);box.append(p)}
   notice('')
  })
@@ -113,7 +115,7 @@ function attach(){
   autoButton.onclick=async()=>{
    if(autoBusy)return
    const enabled=!latest?.clockTools.auto.enabled,token=controller;autoBusy=true;autoError='';render()
-   try{latest=await api('atomic-auto',enabled?{enabled:true,device:'atomic',direction:'atomic-to-system',intervalSeconds:60,maxStepSeconds:60}:{enabled:false});render()}
+   try{latest=await api('atomic-auto',enabled?{enabled:true,device:'atomic',direction:'atomic-to-system',intervalSeconds:60}:{enabled:false});render()}
    catch(e){if(e.name!=='AbortError')autoError=e.message}
    finally{if(controller===token){autoBusy=false;render()}}
   }
