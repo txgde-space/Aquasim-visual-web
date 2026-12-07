@@ -1,0 +1,306 @@
+{
+  "channel": {
+    "type": "",
+    "propagation": ""
+  },
+  "editor": {
+    "activeCatalogId": "",
+    "aquaSimHome": "",
+    "canvas": {
+      "version": 1,
+      "viewport": {
+        "width": 1468,
+        "height": 649
+      },
+      "view": {
+        "bounds": {
+          "minX": -2000,
+          "maxX": 2000,
+          "minY": -2000,
+          "maxY": 2000,
+          "spanX": 4000,
+          "spanY": 4000
+        },
+        "center": {
+          "x": 338.10024215287604,
+          "y": -54.82706629506083
+        },
+        "scale": 0.109435,
+        "zoom": 1
+      },
+      "nodeSize": 0.6,
+      "lockedNodeIds": [],
+      "measurements": [
+        {
+          "id": "measure-1796562654837-2343df",
+          "color": "#38bdf8",
+          "start": {
+            "x": 11508.43,
+            "y": 13443.1,
+            "z": 0,
+            "nodeId": 2
+          },
+          "end": {
+            "x": 12234.64,
+            "y": 18264.76,
+            "z": 0,
+            "nodeId": 1
+          }
+        },
+        {
+          "id": "measure-1796562656420-3a1c7d",
+          "color": "#38bdf8",
+          "start": {
+            "x": 10617.39,
+            "y": 8631.46,
+            "z": 0,
+            "nodeId": 4
+          },
+          "end": {
+            "x": 7408.13,
+            "y": 11330.35,
+            "z": 0,
+            "nodeId": 3
+          }
+        },
+        {
+          "id": "measure-1796562657754-e01f10",
+          "color": "#38bdf8",
+          "start": {
+            "x": 11508.43,
+            "y": 4958.26,
+            "z": 0,
+            "nodeId": 5
+          },
+          "end": {
+            "x": 10617.39,
+            "y": 8631.46,
+            "z": 0,
+            "nodeId": 4
+          }
+        },
+        {
+          "id": "measure-1796562663454-482692",
+          "color": "#38bdf8",
+          "start": {
+            "x": 7408.13,
+            "y": 11330.35,
+            "z": 0,
+            "nodeId": 3
+          },
+          "end": {
+            "x": 11508.43,
+            "y": 13443.1,
+            "z": 0,
+            "nodeId": 2
+          }
+        },
+        {
+          "id": "measure-1796562666453-9fc788",
+          "color": "#38bdf8",
+          "start": {
+            "x": 10617.39,
+            "y": 8631.46,
+            "z": 0,
+            "nodeId": 4
+          },
+          "end": {
+            "x": 11508.43,
+            "y": 13443.1,
+            "z": 0,
+            "nodeId": 2
+          }
+        }
+      ],
+      "nodeRanges": {},
+      "snapping": {
+        "enabled": true,
+        "grid": true,
+        "alignment": true,
+        "spacing": true
+      }
+    },
+    "form": {
+      "macId": "",
+      "phyId": "",
+      "routingId": "",
+      "channelId": "",
+      "propagationId": "",
+      "simStop": "30s",
+      "txPower": 1.1,
+      "protocolAttributes": {}
+    },
+    "nodes": [
+      {
+        "modelType": "vessel",
+        "node_id": 1,
+        "name": "Node-1",
+        "role": "node",
+        "x": 12234.64,
+        "y": 18264.76,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 2,
+        "name": "Node-2",
+        "role": "node",
+        "x": 11508.43,
+        "y": 13443.1,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {},
+        "modelColor": "#fb923c"
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 3,
+        "name": "Node-3",
+        "role": "node",
+        "x": 7408.13,
+        "y": 11330.35,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 4,
+        "name": "Node-4",
+        "role": "node",
+        "x": 10617.39,
+        "y": 8631.46,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 5,
+        "name": "Node-5",
+        "role": "node",
+        "x": 11508.43,
+        "y": 4958.26,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      }
+    ],
+    "selectedIds": [
+      5
+    ],
+    "version": 3
+  },
+  "fieldTrial": {
+    "name": "五节点三角形",
+    "originMode": "manual",
+    "launchScript": "",
+    "ns3Root": "",
+    "launchArgs": [],
+    "origin": {
+      "longitude": 111.46,
+      "latitude": 32.64
+    },
+    "adapter": "raw",
+    "runId": "",
+    "observerNodeId": null,
+    "parameters": [],
+    "configFiles": []
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "name": "Node-1",
+      "x": 12234.64,
+      "y": 18264.76,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 2,
+      "name": "Node-2",
+      "x": 11508.43,
+      "y": 13443.1,
+      "z": 0,
+      "role": "node",
+      "modelColor": "#fb923c",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 3,
+      "name": "Node-3",
+      "x": 7408.13,
+      "y": 11330.35,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 4,
+      "name": "Node-4",
+      "x": 10617.39,
+      "y": 8631.46,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 5,
+      "name": "Node-5",
+      "x": 11508.43,
+      "y": 4958.26,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    }
+  ],
+  "protocolAttributes": {},
+  "schema": "aqua-sim-experiment/v0",
+  "simStop": "30s",
+  "stack": {
+    "phy": {
+      "type": "",
+      "attrs": {
+        "txPower": 1.1
+      }
+    },
+    "mac": {
+      "type": "",
+      "attrs": {}
+    },
+    "routing": {
+      "type": ""
+    }
+  },
+  "traffic": {
+    "preset": "none"
+  }
+}

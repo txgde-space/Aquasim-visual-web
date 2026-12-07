@@ -1,0 +1,322 @@
+{
+  "channel": {
+    "type": "",
+    "propagation": ""
+  },
+  "editor": {
+    "version": 3,
+    "form": {
+      "macId": "",
+      "phyId": "",
+      "routingId": "",
+      "channelId": "",
+      "propagationId": "",
+      "simStop": "30s",
+      "txPower": 1.1,
+      "protocolAttributes": {}
+    },
+    "nodes": [
+      {
+        "modelType": "vessel",
+        "node_id": 1,
+        "name": "Node-1",
+        "role": "node",
+        "x": 12000,
+        "y": 18729.34,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 2,
+        "name": "Node-2",
+        "role": "node",
+        "x": 14712.28,
+        "y": 15616.8,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {},
+        "modelColor": "#fb923c"
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 3,
+        "name": "Node-3",
+        "role": "node",
+        "x": 10813.75,
+        "y": 12226.03,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 4,
+        "name": "Node-4",
+        "role": "node",
+        "x": 13492.53,
+        "y": 9003.08,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      },
+      {
+        "modelType": "vessel",
+        "node_id": 5,
+        "name": "Node-5",
+        "role": "node",
+        "x": 11021.12,
+        "y": 5281.77,
+        "z": 0,
+        "phyId": "",
+        "macId": "",
+        "routingId": "",
+        "appId": "none",
+        "appAttrs": {}
+      }
+    ],
+    "selectedIds": [
+      5
+    ],
+    "activeCatalogId": "",
+    "aquaSimHome": "",
+    "canvas": {
+      "version": 1,
+      "viewport": {
+        "width": 1468,
+        "height": 649
+      },
+      "view": {
+        "bounds": {
+          "minX": -2000,
+          "maxX": 2000,
+          "minY": -2000,
+          "maxY": 2000,
+          "spanX": 4000,
+          "spanY": 4000
+        },
+        "center": {
+          "x": 338.10024215287604,
+          "y": -54.82706629506083
+        },
+        "scale": 0.109435,
+        "zoom": 1
+      },
+      "nodeSize": 0.6,
+      "lockedNodeIds": [],
+      "measurements": [
+        {
+          "id": "measure-1796561647758-00c2fa",
+          "color": "#38bdf8",
+          "start": {
+            "x": 12000,
+            "y": 18729.34,
+            "z": 0,
+            "nodeId": 1
+          },
+          "end": {
+            "x": 14712.28,
+            "y": 15616.8,
+            "z": 0,
+            "nodeId": 2
+          }
+        },
+        {
+          "id": "measure-1796561649141-abc05b",
+          "color": "#38bdf8",
+          "start": {
+            "x": 10813.75,
+            "y": 12226.03,
+            "z": 0,
+            "nodeId": 3
+          },
+          "end": {
+            "x": 13492.53,
+            "y": 9003.08,
+            "z": 0,
+            "nodeId": 4
+          }
+        },
+        {
+          "id": "measure-1796561650674-44e922",
+          "color": "#38bdf8",
+          "start": {
+            "x": 10813.75,
+            "y": 12226.03,
+            "z": 0,
+            "nodeId": 3
+          },
+          "end": {
+            "x": 14712.28,
+            "y": 15616.8,
+            "z": 0,
+            "nodeId": 2
+          }
+        },
+        {
+          "id": "measure-1796561652074-7617cd",
+          "color": "#38bdf8",
+          "start": {
+            "x": 11021.12,
+            "y": 5281.77,
+            "z": 0,
+            "nodeId": 5
+          },
+          "end": {
+            "x": 13492.53,
+            "y": 9003.08,
+            "z": 0,
+            "nodeId": 4
+          }
+        },
+        {
+          "id": "measure-1796561699941-fa2f7f",
+          "color": "#38bdf8",
+          "start": {
+            "x": 10813.75,
+            "y": 12226.03,
+            "z": 0,
+            "nodeId": 3
+          },
+          "end": {
+            "x": 12000,
+            "y": 18729.34,
+            "z": 0,
+            "nodeId": 1
+          }
+        },
+        {
+          "id": "measure-1796561704391-ec0d29",
+          "color": "#38bdf8",
+          "start": {
+            "x": 11021.12,
+            "y": 5281.77,
+            "z": 0,
+            "nodeId": 5
+          },
+          "end": {
+            "x": 10813.75,
+            "y": 12226.03,
+            "z": 0,
+            "nodeId": 3
+          }
+        }
+      ],
+      "nodeRanges": {},
+      "snapping": {
+        "enabled": true,
+        "grid": true,
+        "alignment": true,
+        "spacing": true
+      }
+    }
+  },
+  "fieldTrial": {
+    "name": "五个点一字形",
+    "originMode": "manual",
+    "launchScript": "",
+    "ns3Root": "",
+    "launchArgs": [],
+    "origin": {
+      "longitude": 111.46,
+      "latitude": 32.64
+    },
+    "adapter": "raw",
+    "runId": "",
+    "observerNodeId": null,
+    "parameters": [],
+    "configFiles": []
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "name": "Node-1",
+      "x": 12000,
+      "y": 18729.34,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 2,
+      "name": "Node-2",
+      "x": 14712.28,
+      "y": 15616.8,
+      "z": 0,
+      "role": "node",
+      "modelColor": "#fb923c",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 3,
+      "name": "Node-3",
+      "x": 10813.75,
+      "y": 12226.03,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 4,
+      "name": "Node-4",
+      "x": 13492.53,
+      "y": 9003.08,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    },
+    {
+      "id": 5,
+      "name": "Node-5",
+      "x": 11021.12,
+      "y": 5281.77,
+      "z": 0,
+      "role": "node",
+      "modelType": "vessel",
+      "app": "",
+      "appAttrs": {}
+    }
+  ],
+  "protocolAttributes": {},
+  "schema": "aqua-sim-experiment/v0",
+  "simStop": "30s",
+  "stack": {
+    "phy": {
+      "type": "",
+      "attrs": {
+        "txPower": 1.1
+      }
+    },
+    "mac": {
+      "type": "",
+      "attrs": {}
+    },
+    "routing": {
+      "type": ""
+    }
+  },
+  "traffic": {
+    "preset": "none"
+  }
+}
